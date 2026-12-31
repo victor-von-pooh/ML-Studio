@@ -1823,6 +1823,8 @@ def test_old_theme(answers: Rows) -> None:
         "evidence": evidence,
         "carried": None,
         "basis": None,
+        "borrowed": None,
+        "candidates": None,
     }
 
 

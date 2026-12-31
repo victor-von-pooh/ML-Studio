@@ -148,7 +148,14 @@ export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
     const answered = {
       theme: made,
       question: FIRST,
-      next: next === null ? null : { question: following.at(-1)!.id, problem: NEXT_PROBLEM },
+      next:
+        next === null
+          ? null
+          : {
+              question: following.at(-1)!.id,
+              problem: NEXT_PROBLEM,
+              borrows: 'borrows' in body && body.borrows,
+            },
       failure: null,
     }
     return [201, answered]

@@ -384,6 +384,8 @@ def test_first(answers: Forecasting) -> None:
     seen = answers.draft()
     assert (seen["measures"], seen["period"]) == (True, True)
     assert (seen["compares"], seen["sets_aside"]) == (False, False)
+    # 新しい期間で測る評価では, 選んだモデルを作り直さずに使うことを選べない
+    assert seen["lends"] is False
     assert seen["draft"]["evaluation"]["method"] == "moving"
     assert seen["draft"]["evaluation"]["metric"] == MAE
 

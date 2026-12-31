@@ -449,12 +449,14 @@ def own_model(theme: Theme, problem: str) -> Optional[Model]:
     Returns
     ----------
     model: Optional[Model]
-        made_model の値. 問題がどの問いにも付いていなければ None
+        made_model の値. 問題がどの問いにも付いていないか, 付いた問いを別の問題で作った
+        モデルで答えていれば None
     """
     asked = next(
         (item for item in theme.questions if item.problem == problem), None
     )
-    model = made_model(asked) if asked else None
+    made = made_model(asked) if asked else None
+    model = made if made and made.problem == problem else None
 
     return model
 

@@ -272,7 +272,11 @@ def growth_base(
     return base
 
 
-def since_lost(added: Sequence[Added], problem: Optional[str]) -> list[Added]:
+def since_lost(
+    added: Sequence[Added],
+    problem: Optional[str],
+    maker: Optional[str] = None,
+) -> list[Added]:
     """
     この問いの問題のために行を足した記録を, 引き継がなかった行のある初めの回から選ぶ関数
 
@@ -286,6 +290,9 @@ def since_lost(added: Sequence[Added], problem: Optional[str]) -> list[Added]:
         問いの評価に行を足した記録
     problem: Optional[str]
         問いの問題の識別子
+    maker: Optional[str] = None
+        前の問いで選んだモデルをそのまま測るときの, そのモデルを作った問題. 測るモデルは同
+        じなので, その問題のために足したときに外した行も伝える
 
     Returns
     ----------
@@ -296,7 +303,11 @@ def since_lost(added: Sequence[Added], problem: Optional[str]) -> list[Added]:
     places = [
         place
         for place, item in enumerate(added)
-        if item.lost and item.problem == problem
+        if item.lost
+        and (
+            item.problem == problem
+            or (maker is not None and item.problem == maker)
+        )
     ]
     since = [*added[places[0] :]] if places else []
 
@@ -344,7 +355,9 @@ def check_added(evaluation: str, made: SetAside, added: Added) -> None:
         raise Ungrown(WRONG_COUNT)
     if made.rest_digest not in checked_digests(added):
         raise Ungrown(UNCHECKED_REST)
-    if added.problem not in {item.problem for item in added.models}:
+    # 前の問いで選んだモデルを測っていれば, 確かめるのは, そのモデルを作った問題のもの
+    maker = added.maker or added.problem
+    if maker not in {item.problem for item in added.models}:
         raise Ungrown(UNCHECKED_MODEL)
 
 

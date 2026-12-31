@@ -46,7 +46,7 @@ from ml_studio.stages import (
 )
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_gains import GAIN_KEY
-from ml_studio.theme_looks import LOOKS_KEY, Spread, width_text
+from ml_studio.theme_looks import LOOKS_KEY, PICKED_KEY, Spread, width_text
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_rejudge import CURRENT_GAP, rejudged
 from ml_studio.theme_reports import (
@@ -869,15 +869,16 @@ def settled_reply(reply: Mapping[str, Any], asked: Asked) -> dict[str, Any]:
     推論の段階が決めた答えを, 言い切れることだけの答えにする関数
 
     モデルを並べず, 評価に行を足してもいなければ careful_reply と同じ. 行を足して測り直
-    したときは, 推論の段階と同じ決まりを, 広げた幅に当てはめて答えを決め直す. 並べたと
-    きは, 広げた幅と, ほかのモデルとの差でも見直す. 線を直して答えを求め直したときも,
-    確定した答えが今も合うかを見るときも, 必ずここを通す
+    したときと, 前の問いで選んだモデルをそのまま測ったときは, 推論の段階と同じ決まりを,
+    広げた幅に当てはめて答えを決め直す. 並べたときは, 広げた幅と, ほかのモデルとの差でも
+    見直す. 線を直して答えを求め直したときも, 確定した答えが今も合うかを見るときも, 必ずこ
+    こを通す
 
     Parameters
     ----------
     reply: Mapping[str, Any]
-        測る API の返事. answer は推論の段階が決めたもの. LOOKS_KEY があれば, 幅はも
-        う広げてあること
+        測る API の返事. answer は推論の段階が決めたもの. LOOKS_KEY か PICKED_KEY があ
+        れば, 幅はもう広げてあること
     asked: Asked
         書きかけの問い方と線
 
@@ -887,7 +888,8 @@ def settled_reply(reply: Mapping[str, Any], asked: Asked) -> dict[str, Any]:
         答えを替えた返事. plain_answer に, 推論の段階が決めたままの答えを残す
     """
     plain = {**reply, PLAIN_ANSWER: reply.get("answer")}
-    if reply.get(LOOKS_KEY) and reply.get("answer"):
+    widened = reply.get(LOOKS_KEY) or reply.get(PICKED_KEY)
+    if widened and reply.get("answer"):
         plain["answer"] = rejudged(plain, asked)
     settled = careful_reply(plain, asked.line)
     lineup = mapping(settled.get(LINEUP_KEY))
@@ -1587,7 +1589,8 @@ class Candidates:
         Returns
         ----------
         widened: dict[str, Any]
-            widened_reply の値. 行を足していれば, LOOKS_KEY に回数を入れる
+            widened_reply の値. 行を足していれば, LOOKS_KEY に回数を入れる. 前の問い
+            までに 2 つ以上のモデルを比べていれば, PICKED_KEY にその数を入れる
 
         Raises
         ----------
@@ -1609,6 +1612,8 @@ class Candidates:
         )
         if spread.looks:
             widened[LOOKS_KEY] = spread.looks
+        if spread.earlier and spread.models > 1:
+            widened[PICKED_KEY] = spread.models
 
         return widened
 
@@ -1616,7 +1621,8 @@ class Candidates:
         self, measured: Measured, asked: Asked, spread: Spread
     ) -> Measured:
         """
-        モデルを並べない問いで, 評価に行を足して測り直した結果の答えを決め直す関数
+        モデルを並べない問いで, 評価に行を足して測り直した結果か, 前の問いで選んだモデル
+        をそのまま測った結果の答えを決め直す関数
 
         Parameters
         ----------
@@ -1625,15 +1631,16 @@ class Candidates:
         asked: Asked
             書きかけの問い方と線
         spread: Spread
-            比べるモデルの数 (1) と, 行を足した回数
+            比べるモデルの数 (1. 前の問いで選んだモデルなら, 前の問いまでに比べた数) と,
+            行を足した回数
 
         Returns
         ----------
         seen: Measured
-            幅を広げて答えを決め直した返事の結果. 測れていないか, 行を足していなければ
-            そのまま
+            幅を広げて答えを決め直した返事の結果. 測れていないか, 広げる訳が無ければそのま
+            ま
         """
-        if measured.reply is None or not spread.looks:
+        if measured.reply is None or spread.parts() == 1:
             return measured
         stages = self.problems.owner.for_request(self.problems.seconds)
         try:

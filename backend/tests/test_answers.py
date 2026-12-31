@@ -984,7 +984,11 @@ def test_first_answer(answers: Answers) -> None:
 
     # 次の問いは, 確定した答えを前提にし, 評価を引き継ぐ
     made = done["next"]["problem"]
-    assert done["next"] == {"question": second["id"], "problem": made}
+    assert done["next"] == {
+        "question": second["id"],
+        "problem": made,
+        "borrows": False,
+    }
     assert second["problem"] == {
         "id": made,
         "name": NEXT["text"],
@@ -1054,6 +1058,7 @@ def test_second_answer(answers: Answers) -> None:
         "policy": False,
         "passed": None,
         "begun": None,
+        "borrows": False,
         "uncarried": False,
         "uncarried_settings": False,
         "next": {
@@ -2144,7 +2149,11 @@ def test_next_left(answers: Answers) -> None:
 
     assert following()["problem"] == first["next"]["problem"]
     del answers.problems[first["next"]["problem"]]
-    assert following() == {**second["next"], "text": other["text"]}
+    assert following() == {
+        "question": second["next"]["question"],
+        "problem": second["next"]["problem"],
+        "text": other["text"],
+    }
     del answers.problems[second["next"]["problem"]]
     assert following()["problem"] is None
 

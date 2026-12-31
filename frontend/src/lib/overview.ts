@@ -159,6 +159,8 @@ export interface ThemeLink {
   begun: BegunLayer | null
   /** 強化学習で学習した方策を, 環境で動かして比べる問いか */
   policy: boolean
+  /** この問題に推論の結果が無い間, 前の問いで選んだモデルを作り直さずに測って答えられるか */
+  borrows: boolean
 }
 
 /** 問題のページの値 */
@@ -404,6 +406,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     uncarriedSettings: value.uncarried_settings === true,
     begun: toBegun(value.begun),
     policy: value.policy === true,
+    borrows: value.borrows === true,
   }
 }
 
@@ -595,7 +598,16 @@ export interface AnswerStep {
   detail: string
   /** ボタンの文 */
   label: string
+  /**
+   * 前の問いで選んだモデルで答えるので, 段階が残っていてもできるか. 段階の画面では, そこですることも出す (モデルを
+   * 作り直している途中のことがあるため)
+   */
+  borrows?: true
 }
+
+/** 問題のページの次にすることに, 段階を進めることより先に出すものか */
+export const isLeading = ({ answered, borrows }: AnswerStep): boolean =>
+  answered || borrows === true
 
 /** 答えと次の問いについてすることと, その行き先 */
 export interface AnswerTarget {
@@ -606,22 +618,36 @@ export interface AnswerTarget {
 }
 
 /**
+ * 前の問いで選んだモデルを作り直さずに使う問いで, この問題に推論の結果がまだ無いか
+ *
+ * 結果を読んでいなければ, 推論の段階の状態で決める. 結果が出ると, 作り直したモデルで答える
+ */
+export function isBorrowing({ theme, results, progress }: Overview): boolean {
+  if (theme?.borrows !== true) return false
+  return results === null
+    ? !['done', 'stale'].includes(progress?.infer?.state ?? '')
+    : results.items.length === 0
+}
+
+/**
  * 答えを確定できる所まで進んだ問題の, 答えと次の問いについてすること
  *
  * 推論まで済むと, 次にすることは推論の結果の画面 (「結論を見る」など) を指すか, 指す所が無くなる.
  * そこから先の, 答えを確定して次の問いへ進むまでを決める. 途中の段階が残っている問題と, 古い段階の
- * ある問題では null (先にそちらを進める)
+ * ある問題では null (先にそちらを進める). ただし, 前の問いで選んだモデルを作り直さずに使う問いでは, この問題に推
+ * 論の結果が出るまで, 段階を進めなくても答えられる
  *
  * @param view - 問題のページの値
  * @param step - 次にすること (`overviewStepOf`)
  * @returns すること (まだ答えを確定する所まで進んでいなければ null)
  */
 export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerStep | null {
-  if (step === null || step.marked) return null
+  if (step === null) return null
+  const theme = view.theme
+  if (theme !== null && isBorrowing(view)) return { ...borrowedStepOf(theme), borrows: true }
   const concluded =
     step.stage === null || (step.stage === 'infer' && step.path?.startsWith('/results/') === true)
-  if (!concluded) return null
-  const theme = view.theme
+  if (step.marked || !concluded) return null
   if (theme === null || !theme.answered)
     return {
       to: 'answer',
@@ -630,13 +656,35 @@ export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerS
       detail: '',
       label: '結論を確定して、次の問いへ進む',
     }
+  return answeredStepOf(theme)
+}
+
+/** 前の問いで選んだモデルを作り直さずに使う問いで, 答えについてすること */
+function borrowedStepOf(theme: ThemeLink): AnswerStep {
+  if (theme.answered) return answeredStepOf(theme)
+  return {
+    to: 'answer',
+    answered: false,
+    title: '前の問いで選んだモデルを使ってよいか、作り直さずに答えられます。',
+    detail:
+      'モデルを作り直すときは、下の段階を順に進めてください。推論の結果が出ると、作り直したモデルの結果に替わります。',
+    label: '前の問いで選んだモデルで答える',
+  }
+}
+
+/** 答えを確定した問いで, 答えと次の問いについてすること */
+function answeredStepOf(theme: ThemeLink): AnswerStep {
   // 今の結果では答えを確定し直せないときは, 見直しを勧めずに, 前の答えのまま次の問いへ進める
   const held = !theme.decidable
   if (theme.renewed && (!held || theme.next === null))
     return {
       to: 'answer',
       answered: true,
-      title: theme.policy ? '新しく学習した方策があります。' : '新しい推論の結果があります。',
+      title: theme.policy
+        ? '新しく学習した方策があります。'
+        : theme.borrows
+          ? '答えの元にするモデルが替わりました。'
+          : '新しい推論の結果があります。',
       detail: held
         ? `この${theme.policy ? '方策' : '結果'}からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。`
         : '答えを見直してください。',

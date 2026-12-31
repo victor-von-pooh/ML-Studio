@@ -40,6 +40,7 @@ import {
   asksMargin,
   sourceChanges,
   backStartOf,
+  canBorrow,
   carryText,
   farStartOf,
   nextChoicesOf,
@@ -56,6 +57,7 @@ import {
   withoutAnswer,
   withoutNext,
   withoutScale,
+  wordsFor,
   writeDraft,
   type AnswerBody,
   type AnswerDraft,
@@ -63,6 +65,7 @@ import {
   type AnswerSource,
   type Answered,
   type FormErrors,
+  type Lent,
   type Outdated,
 } from './lib/answer'
 import { AddItemsCard } from './AddItemsCard'
@@ -477,6 +480,44 @@ function MarginField({
   )
 }
 
+/** 前の問いで選んだモデルを作り直さずに測っているときの, どのモデルかと, 作り直すときの進み方 */
+function LentCard({
+  lent,
+  project,
+  onOpenProblem,
+}: {
+  lent: Lent
+  project: string
+  onOpenProblem: AnswerActions['onOpenProblem']
+}) {
+  const { bundle, problem, question } = lent
+  return (
+    <Card title="答えの元にするモデル">
+      <p className="text-[15px] break-words text-ink">
+        {`前の問い「${question.text}」で選んだモデル${bundle.name === null ? '' : `「${bundle.name}」`}を、作り直さずに使います。`}
+        <a
+          href={overviewUrl(problem.id)}
+          onClick={(event) => plainClick(event, () => onOpenProblem(problem.id))}
+          className={LINK}
+        >
+          {`問題「${problem.name}」`}
+        </a>
+        で作ったモデルです。
+      </p>
+      <p className="text-[15px] text-ink-2">
+        モデルを作り直して答えるときは、この問いの問題で学習し、推論まで進めてください。推論の結果が出ると、作り直したモデルの結果に替わります。
+        <a
+          href={overviewUrl(project)}
+          onClick={(event) => plainClick(event, () => onOpenProblem())}
+          className={`whitespace-nowrap ${LINK}`}
+        >
+          モデルを作り直す
+        </a>
+      </p>
+    </Card>
+  )
+}
+
 /** 答えを言い切れないときの, 足りないものと, ここから先へ進む方法 */
 function Undecided({
   undecided,
@@ -526,7 +567,7 @@ const outdatedTexts = (source: AnswerSource, ground: string): OutdatedTexts => (
   result:
     source.models > 1
       ? [REPICKED, '替わる前の結果を見て']
-      : [wordsOf(source.policy).changed, '前の結果を見て'],
+      : [wordsFor(source).changed, '前の結果を見て'],
   measured: [
     source.compares ? '前のモデルとの比較を測り終えました。' : `${ground}で測り終えました。`,
     '測り終える前に',
@@ -669,8 +710,10 @@ function replacedReason(source: AnswerSource, before: Conclusion, written: boole
     return written ? '' : '選んだモデルの結果から、下書きを作り直しました。'
   if (source.renewed)
     return written
-      ? `前に確定した後に、${wordsOf(source.policy).renewed}。`
-      : `新しい${source.policy ? '方策' : '推論の結果'}から、下書きを作り直しました。`
+      ? `前に確定した後に、${wordsFor(source).renewed}。`
+      : source.lent !== null
+        ? '選び直したモデルを測った結果から、下書きを作り直しました。'
+        : `新しい${source.policy ? '方策' : '推論の結果'}から、下書きを作り直しました。`
   const compared = comparedOf(source)
   if (compared !== null)
     return `${comparedReason(compared, source, before)}${written ? '' : REMADE}`
@@ -811,6 +854,7 @@ function Ready({
           conclusion: null,
           next_question,
           ...('with_problem' in sent ? { with_problem: false } : {}),
+          ...('borrows' in sent ? { borrows: true } : {}),
         })
       } else if (now !== null) {
         const changed = sourceChanges(source, sent, now, names)
@@ -832,7 +876,8 @@ function Ready({
     }
     writeDraft(project, left)
     const { theme, next, failure } = reply.body
-    if (next?.problem) onNext(next.problem)
+    // 選んだモデルを作り直さずに使う問題は, もう答えられる
+    if (next?.problem) (next.borrows ? onOpenAnswer : onNext)(next.problem)
     else if (failure !== null) setSending({ status: 'half', theme: theme.id, message: failure })
     else onOpenTheme(theme.id)
   }
@@ -855,7 +900,7 @@ function Ready({
     )
 
   const { theme, undecided } = source
-  const words = wordsOf(source.policy)
+  const words = wordsFor(source)
   const compared = comparedOf(source)
   const pending = isPending(source)
   const question = askedOf(source)
@@ -884,7 +929,7 @@ function Ready({
       ? `引き継ぐ${words.thing}を${words.made}問題`
       : from === null
         ? '今の問題'
-        : `前の${words.thing}を${words.made}問題${from.name === null ? '' : `「${from.name}」`}`
+        : `${source.lent === null ? '前の' : '選んだ'}${words.thing}を${words.made}問題${from.name === null ? '' : `「${from.name}」`}`
   const away = '今の問題で変えたデータや設定は引き継ぎません。'
   const back = backStartOf(source, form)
   const backText = theme === null || back === null ? null : makingText(theme, back, '次の問い')
@@ -897,7 +942,7 @@ function Ready({
         : backText && `${backText}${away}`
   const hasNext = form.nextText.trim() !== ''
   // 次の問いの問題も作るか (作らなければ, 次の問いはテーマの画面で答える)
-  const makes = hasNext && nextWayOf(source, form) === 'problem'
+  const makes = hasNext && nextWayOf(source, form) !== 'question'
   // 次の問いの問題を作るときに, 行を取り分ける評価のデータの数え方 (取り分けなければ null)
   const taking =
     theme === null || back === null
@@ -1002,6 +1047,9 @@ function Ready({
           </a>
           {`の ${orderOf(order)}の問い`}
         </p>
+      )}
+      {source.lent !== null && (
+        <LentCard lent={source.lent} project={project} onOpenProblem={onOpenProblem} />
       )}
       {switched !== null && <p className="text-[15px] text-ink-2">{switched}</p>}
       {unsent.length > 0 && (
@@ -1350,8 +1398,13 @@ function Ready({
             <UnmakableNote />
           ) : (
             <NextWayField
-              value={form.nextWay}
+              value={nextWayOf(source, form)}
               making={making}
+              borrowing={
+                canBorrow(source, form)
+                  ? `選んだモデルを作り直さずに、同じ${groundOf(source)}で測って答えます。確定すると、続けて答えの画面を開きます。モデルを作り直したくなったら、その画面から進めます。`
+                  : null
+              }
               onChange={(value) => change('nextWay', value)}
             />
           ))}

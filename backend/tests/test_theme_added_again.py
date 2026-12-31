@@ -1343,7 +1343,7 @@ def test_missing_first_table(starting: Starting) -> None:
     assert store.read_first(PROBLEM) == rows
 
 
-@pytest.mark.parametrize("version", [15, 16, FORMAT_VERSION])
+@pytest.mark.parametrize("version", [15, 16, 17, FORMAT_VERSION])
 def test_renewed_file(starting: Starting, version: int) -> None:
     """
     取り直した行に足す前に, 前の版で書いたテーマを今の版で書き直し, 前の版が記録を上書

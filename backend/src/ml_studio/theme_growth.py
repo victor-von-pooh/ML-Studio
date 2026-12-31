@@ -33,6 +33,7 @@ from ml_studio.theme_columns import target_names
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_first import Looked
 from ml_studio.theme_folders import is_folder, is_root_table
+from ml_studio.theme_looks import LENT_KEY
 from ml_studio.theme_needed import MAX_TIMES, Needed, needed_items
 from ml_studio.theme_pairs import pair_of
 from ml_studio.theme_records import (
@@ -211,7 +212,8 @@ def measured_rows(reply: Mapping[str, Any], looked: Looked) -> int:
     rows: int
         画面に出す, 測った行の数と同じ数. 1 より小さくはしない
     """
-    total = evaluation_rows(looked.attached) or 0
+    origin = text(reply.get(LENT_KEY))
+    total = evaluation_rows(looked.attached, origin) or 0
     rows = max(total - sum(left_counts(reply).values()), 1)
 
     return rows

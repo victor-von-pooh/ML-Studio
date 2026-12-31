@@ -8,6 +8,7 @@ import { useHere } from './lib/here'
 import { homeStepOf, useHomeList } from './lib/home'
 import { stagePathUrl } from './lib/location'
 import { loadScreenNames, nameOf, useScreenNames, type ScreenNames } from './lib/names'
+import { isBorrowing } from './lib/overview'
 import {
   makingText,
   readOpenDraft,
@@ -52,6 +53,7 @@ import {
   tablesOf,
   takesRows,
   wordsOf,
+  type Borrowed,
   type Carried,
   type Conclusion,
   type Evaluation,
@@ -498,7 +500,18 @@ function carriedText(
   return problem.name === null ? text : `${text}（問題「${problem.name}」で${made}${thing}）`
 }
 
-/** 確定した答え (使ってよいかの印, 答え, 数の表, 引き継ぐモデル, 限界, 根拠, 確定した日) */
+/** 前の問いで選んだモデルを, 作り直さずに測って答えたことの文 */
+function borrowedText({ problem }: Borrowed): string {
+  const maker =
+    problem.missing === true
+      ? '（作った問題は消されています）'
+      : problem.name === null
+        ? ''
+        : `（問題「${problem.name}」で作ったモデル）`
+  return `答えの元にしたモデル: 前の問いで選んだモデル${maker}`
+}
+
+/** 確定した答え (使ってよいかの印, 答え, 数の表, 引き継ぐモデル, 答えの元にしたモデル, 限界, 根拠, 確定した日) */
 function ConclusionView({
   item,
   folded = false,
@@ -546,6 +559,9 @@ function ConclusionView({
           )}
         </p>
       )}
+      {item.borrowed !== null && (
+        <p className="text-[15px] break-words text-ink-2">{borrowedText(item.borrowed)}</p>
+      )}
       {!empty &&
         (folded ? (
           <details>
@@ -566,6 +582,7 @@ function QuestionCard({
   order,
   main,
   step,
+  borrows,
   failure,
   save,
   add,
@@ -580,6 +597,8 @@ function QuestionCard({
   main: boolean
   /** 問題の次にすること (分からなければ null) */
   step: string | null
+  /** まだ答えていない問いで, 前の問いで選んだモデルで答えられるか */
+  borrows: boolean
   /** この問いで押したことができなかった訳 (無ければ null) */
   failure: Failure | null
   save: Save
@@ -766,9 +785,10 @@ function QuestionCard({
       {latest === null && (
         <p className="text-[15px] text-ink">
           <span className="font-bold">
-            {writes ? 'まだ答えていません。' : '調べている途中です。'}
+            {writes || borrows ? 'まだ答えていません。' : '調べている途中です。'}
           </span>
-          {project !== null && step !== null && (
+          {borrows && ' 前の問いで選んだモデルを、作り直さずに測って答えられます。'}
+          {project !== null && step !== null && !borrows && (
             <>
               {' '}
               <span className="text-[13px] font-bold text-next-label">次にすること</span> {step}
@@ -799,13 +819,14 @@ function QuestionCard({
           isSettled(question) &&
           (answerLink('答えを見直す', `text-[15px] ${LINK}`) ||
             freeButton('答えを見直す', `text-[15px] ${LINK}`))}
+        {borrows && answerLink('答えを決める', look)}
         {project !== null && latest === null && (
           <a
             href={overviewUrl(project)}
             onClick={(event) => plainClick(event, () => actions.onOpenProblem(project))}
-            className={look}
+            className={borrows ? `text-[15px] ${LINK}` : look}
           >
-            続きを進める
+            {borrows ? 'モデルを作り直す' : '続きを進める'}
           </a>
         )}
         {latest === null && writes && freeButton('答えを書く', look)}
@@ -1313,10 +1334,17 @@ function Ready({
   const here = useHere()
   // 問題ごとの次にすること (読めなければ出さない)
   const [problems] = useHomeList(theme.id)
+  const viewOf = (project: string | null) =>
+    problems.status === 'ready' ? problems.items.find((item) => item.id === project) : undefined
   const stepOf = (project: string | null) => {
-    const view =
-      problems.status === 'ready' ? problems.items.find((item) => item.id === project) : undefined
+    const view = viewOf(project)
     return view === undefined || view.broken ? null : homeStepOf(view).text
+  }
+  // まだ答えていない問いに, 前の問いで選んだモデルで答えられるか (問題を読めていなければ, テーマの値で決める)
+  const borrowsAt = (question: Question): boolean => {
+    const view = viewOf(openable(question))
+    const kept = view === undefined ? question.borrows : isBorrowing(view)
+    return kept && openable(question) !== null && latestOf(question) === null
   }
   /**
    * API を呼び, 残せたテーマを出す
@@ -1472,6 +1500,7 @@ function Ready({
                 order={index + 1}
                 main={item.id === main?.id}
                 step={stepOf(openable(item))}
+                borrows={borrowsAt(item)}
                 failure={failure?.at === item.id ? failure : null}
                 save={saveAt(item.id)}
                 add={addAt(item.id)}

@@ -131,6 +131,23 @@ describe('動いている段階の印', () => {
   })
 })
 
+describe('前の問いで選んだモデルで答える問題', () => {
+  it('段階が残っていても, 答えることを行に出し, 結果が出たら段階の次にすることへ戻る', () => {
+    const theme = { id: 'aaaaaaaaaaaa', goal: '売り切れを減らす', order: 2, borrows: true }
+    const text = (infer: unknown) =>
+      homeStepOf(
+        view({
+          parts: [],
+          part_progress: [],
+          progress: { problem: DONE, data: mark('none'), model: DONE, train: DONE, infer },
+          theme,
+        }),
+      ).text
+    expect(text(mark('none'))).toBe('前の問いで選んだモデルで答える')
+    expect(text(DONE)).toBe('データの分析を開く')
+  })
+})
+
 describe('同じテーマの問題', () => {
   const themed = (id: string, order: number, changed: Record<string, unknown> = {}) =>
     view({

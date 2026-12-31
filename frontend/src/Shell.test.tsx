@@ -4060,6 +4060,54 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(screen.getByRole('combobox', { name: '問題' })).toHaveDisplayValue(second.name)
   })
 
+  it('選んだモデルを次の問いでそのまま使うと, 次の問いの答えの画面が開き, 問題の欄にも名前が出る', async () => {
+    mockProblems([first], [first, second])
+    studio.byId['111111111111'] = { status: 200, body: concluded() }
+    studio.byId['answer'] = { status: 200, body: sourceOf() }
+    studio.confirmed = {
+      theme: themeOf(),
+      question: FIRST,
+      next: { question: SECOND, problem: NEXT, borrows: true },
+      failure: null,
+    }
+    window.history.replaceState(null, '', '/themes/next?project=111111111111')
+    render(<Shell />)
+    const next = await screen.findByRole('textbox', { name: '次の問い' })
+    fireEvent.change(next, { target: { value: second.name } })
+    fireEvent.click(screen.getByRole('button', { name: '確定して次の問いへ進む' }))
+    await waitFor(() => expect(here()).toBe(`/themes/next?project=${NEXT}`))
+    expect(screen.getByRole('combobox', { name: '問題' })).toHaveDisplayValue(second.name)
+  })
+
+  it('前の問いで選んだモデルで答えられる問題では, 問題のページは答えることを, 段階は段階ですることを出す', async () => {
+    mockProblems([first, second])
+    const none = mark('none', 'まだです。', { label: '書き出す', detail: '', path: '/datasets' })
+    studio.byId[NEXT] = {
+      status: 200,
+      body: {
+        ...derivedOverview(NEXT),
+        name: second.name,
+        theme: { ...link, order: 2, answered: false, next: null, borrows: true },
+        progress: { problem: done, data: none, model: none, train: none, infer: mark('none') },
+        results: { items: [], more: false },
+      },
+    }
+    window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+    render(<Shell />)
+    const box = await screen.findByRole('region', { name: '次にすること' })
+    expect(box).toHaveTextContent('モデルを作り直すときは、下の段階を順に進めてください。')
+    const target = within(box).getByRole('link', { name: '前の問いで選んだモデルで答える' })
+    expect(target).toHaveAttribute('href', `/themes/next?project=${NEXT}`)
+    // 作り直している間は, 段階の画面では段階ですることを出す
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
+        name: /データの分析/,
+      }),
+    )
+    const bar = await screen.findByTestId('next-step-title')
+    expect(bar).toHaveTextContent('書き出す')
+  })
+
   it('答えた問題では, バーも問題のページも次の問いへ進むことを出す', async () => {
     mockProblems([first, second])
     studio.byId['111111111111'] = { status: 200, body: { ...concluded(link), results } }

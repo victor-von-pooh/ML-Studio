@@ -236,6 +236,48 @@ describe('1 つの問題を消す', () => {
   })
 })
 
+describe('モデルを次の問いが使っている問題を消す', () => {
+  const borrowers = [
+    { text: '使ってよいか', answered: false },
+    { text: '休日も使ってよいか', answered: true },
+  ]
+  const [later, answered] = [
+    '問い「使ってよいか」は、その問いの問題でモデルを作り直すまで答えられなくなります。',
+    '問い「休日も使ってよいか」の答えは残りますが、答えの元にしたモデルを測り直せなくなります。',
+  ]
+
+  it('消す前に, どの問いがどうなるかを出す. 消すことはできる', async () => {
+    renderHome({ calls: [], items: [item(A, '傘'), item(B, '需要')] }, (id) =>
+      json({ ...owned(), borrowers: id === A ? borrowers : [] }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '「傘」の操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '消す' }))
+    const dialog = await screen.findByRole('dialog', { name: '「傘」を消しますか' })
+    const note = await within(dialog).findByTestId('delete-borrowers')
+    expect(note).toHaveTextContent(
+      `この問題で作ったモデルを、次の問いが作り直さずに使っています。${later}${answered}`,
+    )
+    expect(within(dialog).getByRole('button', { name: '消す' })).toBeEnabled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'やめる' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: '「需要」の操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '消す' }))
+    await screen.findByRole('region', { name: '一緒に消える物' })
+    expect(screen.queryByTestId('delete-borrowers')).toBeNull()
+  })
+
+  it('まとめて消すときは, どの問題のことかも出す', async () => {
+    renderHome({ calls: [], items: [item(A, '傘'), item(B, '需要')] }, (id) =>
+      json({ ...owned(), borrowers: id === A ? borrowers.slice(0, 1) : [] }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '選んで消す' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '傘' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '需要' }))
+    fireEvent.click(screen.getByRole('button', { name: '選んだ 2 個を消す' }))
+    expect(await screen.findByTestId('delete-borrowers')).toHaveTextContent(`「傘」: ${later}`)
+  })
+})
+
 describe('まとめて消す', () => {
   it('選んだ問題の物を足して出し、1 つずつ順に消して、消せなかった問題と理由を出す', async () => {
     const fake: Fake = {
@@ -285,6 +327,7 @@ describe('数えた物の読み方', () => {
         },
       ],
       projects: [{ path: '/p', part: null, reason: null }, { part: 'a' }],
+      borrowers: [{ text: '使ってよいか', answered: true }, { answered: true }, null],
     })
     expect(one).toEqual({
       stages: [
@@ -297,6 +340,7 @@ describe('数えた物の読み方', () => {
         },
       ],
       projects: [{ path: '/p', shown: '/p', part: null, reason: null }],
+      borrowers: [{ text: '使ってよいか', answered: true }],
     })
     expect(toProblemOwned({ stages: 'x' })).toBeNull()
     const totals = totalOf([one!, one!])

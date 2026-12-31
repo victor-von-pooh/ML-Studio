@@ -5,6 +5,7 @@ import { failureText } from './auth'
 import {
   PART_STAGES,
   answerStepOf,
+  isLeading,
   overviewStepOf,
   stepPartOf,
   toOverview,
@@ -45,7 +46,7 @@ const HOME_ANSWER: Partial<Record<AnswerStep['to'], string>> = {
  * 「全ての段階が済みました。」 (後ろの段階が全て不要なら問題の設定の段階の短い文). 答えを確定した
  * 問題は, 次の問いへ進むことか答えの見直しを出し, 次の問いの問題がもうあれば, 確定したことだけを出す
  * (次にすることは, 次の問いの行に出るため). 読めない段階があって選べなければ, 問題のページと同じ文で
- * 読めなかったことを出す
+ * 読めなかったことを出す. 前の問いで選んだモデルを作り直さずに使う問いでは, 段階が残っていても, 答えることを出す
  *
  * @param view - 一覧の 1 件
  * @returns 段の名前と文
@@ -54,7 +55,8 @@ export function homeStepOf(view: Overview): HomeStep {
   const step = overviewStepOf(view, null)
   if (step === null) return { part: null, text: NO_STEP }
   const answer = answerStepOf(view, step)
-  if (answer?.answered) return { part: null, text: HOME_ANSWER[answer.to] ?? answer.label }
+  if (answer !== null && isLeading(answer))
+    return { part: null, text: HOME_ANSWER[answer.to] ?? answer.label }
   if (step.stage === null) return { part: null, text: step.detail }
   const label = labelOf(step.stage)
   const text = !step.opens

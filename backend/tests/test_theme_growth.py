@@ -1000,7 +1000,7 @@ def test_measured_rows(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             theme_growth,
             "evaluation_rows",
-            lambda attached, total=total: total,
+            lambda attached, origin=None, total=total: total,
         )
         assert measured_rows(reply, looked) == rows
 

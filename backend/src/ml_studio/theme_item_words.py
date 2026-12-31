@@ -30,7 +30,7 @@ from ml_studio.theme_records import (
     EvaluationData,
     same_reading,
 )
-from ml_studio.theme_reports import is_checked
+from ml_studio.theme_reports import REMAKE_LENT, is_checked
 from ml_studio.theme_results import (
     NO_RESULT,
     NO_RESULT_NEXT,
@@ -109,6 +109,11 @@ COLUMNS_FIRST = (
     "せん。評価用の行を除いたデータに替えて学習し直し、推論すると、足せます。"
 )
 
+LENT_COLUMNS_FIRST = (
+    "前の問いで選んだモデルを作った問題のデータに足した列（{}）の値が、評価用の行に入っ"
+    f"ていないので、行を足せません。{REMAKE_LENT}"
+)
+
 # 足すデータを読めないときと, 足している間に何かが替わったか止まったときの文
 NO_SOURCE = (
     "足すデータのファイルかフォルダが見つからないか、読めません。場所を確かめてくださ"
@@ -144,6 +149,7 @@ PLACES = {
     "this": "この問題",
     "previous": "前の問題",
     "divider": "評価用の行を取り分けた問題",
+    "lent": "前の問いで選んだモデルを作った問題",
 }
 
 # 学習に使った行を見分けられないモデルの理由. {} は, モデルを作った問題の呼び方
@@ -162,6 +168,7 @@ MODELS = {
     "this": "選んでいるモデル",
     "previous": "前のモデル",
     "divider": "評価用の行を取り分けた問題のモデル",
+    "lent": "前の問いで選んだモデル",
 }
 
 # 学習に渡したデータが, 今の評価の残りの行か, 問題の今のデータではないモデルの理由. 初め
@@ -721,7 +728,8 @@ def split_reason(before: Before) -> Optional[str]:
         return None
     names = "と、".join(MODELS[place] for place in before.apart)
     fixes = [
-        LEARN_THIS if place == "this" else TAKE_AGAIN for place in before.apart
+        {"this": LEARN_THIS, "lent": REMAKE_LENT}.get(place, TAKE_AGAIN)
+        for place in before.apart
     ]
     reason = worded(OTHER_SPLIT, before.unit).format(names) + "".join(fixes)
 
@@ -794,7 +802,7 @@ def lost_reason(place: str, unit: str) -> str:
     reason: str
         画面の文
     """
-    fix = REMAKE_THIS if place == "this" else REMAKE_THAT
+    fix = {"this": REMAKE_THIS, "lent": REMAKE_LENT}.get(place, REMAKE_THAT)
     words, name = LOST_BUNDLE + fix, worded(PLACES[place], unit)
     reason = worded(words, unit).format(name, name)
 
@@ -826,6 +834,9 @@ def told_reason(reason: str, model: Compared, divider: str, unit: str) -> str:
         # 取り分けた問題で推論し直すと, 新しいモデルに合わせて行も取り直す
         learn = LEARN_THIS
         separate = learn if model.problem == divider else SEPARATE_THIS
+    elif model.place == "lent":
+        # 答えの元にするモデルは, この問題で作り直せる
+        learn = separate = REMAKE_LENT
     elif model.problem == divider:
         # 取り分けた後にその問題のモデルが替わっている
         learn = separate = TAKE_AGAIN

@@ -24,11 +24,11 @@ export type ModelPick = 'new' | 'previous'
 /** 次の問いに引き継ぐモデルの並び (名前は名前の表の model_picks から引く) */
 export const MODEL_PICKS: readonly ModelPick[] = ['new', 'previous']
 
-/** 次の問いへの進み方 (問題を作って進むか, 問いだけを足すか) */
-export type NextWay = 'problem' | 'question'
+/** 次の問いへの進み方 (選んだモデルを作り直さずに使うか, 問題を作って進むか, 問いだけを足すか) */
+export type NextWay = 'borrow' | 'problem' | 'question'
 
 /** 次の問いへの進み方の並び */
-export const NEXT_WAYS: readonly NextWay[] = ['problem', 'question']
+export const NEXT_WAYS: readonly NextWay[] = ['borrow', 'problem', 'question']
 
 /** 次の問いで, まだ使っていない評価で測ることを表す値 */
 export const NEW_MEASURE = 'new'
@@ -429,6 +429,13 @@ export interface Carried {
   result: string
 }
 
+/** 前の問いで選んだモデルを作り直さずに測って答えたときの, モデルを選んだ問いと, 作った問題と, 推論の結果 */
+export interface Borrowed {
+  question: string
+  problem: ProblemRef
+  result: string
+}
+
 /** 確定した答え */
 export interface Conclusion {
   version: number
@@ -440,6 +447,8 @@ export interface Conclusion {
   next: string | null
   /** 次の問いに引き継ぐモデル (選んでいなければ null で, 新しいモデルを引き継ぐ) */
   carried: Carried | null
+  /** 答えの元にした, 前の問いで選んだモデル (この問いの問題で作ったモデルで答えたなら null) */
+  borrowed: Borrowed | null
   basis: Basis
 }
 
@@ -503,6 +512,11 @@ export interface Question {
   begun: Begun | null
   /** 問題を作ったときに渡したデータ (作っていなければ null) */
   passed: Passed | null
+  /**
+   * 問題に推論の結果が無くても, 前の問いで選んだモデルで答えられるか. 推論の結果があるかは見ていないので, あれば
+   * それで答えることになる
+   */
+  borrows: boolean
   premises: Premise[]
   /** 「このままでよい」とした記録 (`unmeasured` は, 測り直さずに認めたときの訳. 測り直していれば null) */
   kept: { basis: Basis; kept_at: string; unmeasured: string | null } | null

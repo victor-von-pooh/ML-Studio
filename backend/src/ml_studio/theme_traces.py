@@ -30,12 +30,16 @@ from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 import pandas as pd
+from ml_inference.folder_sides import EDITED as EDITED_FOLDER
+from ml_inference.set_aside import EDITED as EDITED_TABLE
 from ml_inference.widen import EDITED, NO_COLUMNS, differing_column
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, text
 from ml_studio.theme_added import is_checked_model
 from ml_studio.theme_columns import (
+    KEPT_PREFIX,
+    WRITING_PREFIX,
     ProblemRows,
     Unwidened,
     fill_columns,
@@ -74,7 +78,12 @@ from ml_studio.theme_reports import (
     untraced_text,
 )
 from ml_studio.theme_results import Measured, used_evaluation
-from ml_studio.theme_rows import data_digest
+from ml_studio.theme_rows import (
+    UNFINISHED,
+    Unmatched,
+    data_digest,
+    write_sides,
+)
 from ml_studio.theme_store import Attached, StoredTheme, ThemeStore
 from ml_studio.theme_units import ROWS, reply_unit
 
@@ -351,6 +360,10 @@ class Tracing:
         self.learned: dict[str, tuple[tuple[str, ...], bool]] = {}
         # 問題の識別子から, 比べたもの (取り分けた行と問題のデータ) と結果
         self.compared: dict[str, tuple[tuple[str, ...], Compared]] = {}
+        # 問題と推論パッケージの識別子から, 確かめた問題のデータと, keeps_learned の値
+        self.found: dict[
+            tuple[str, str], tuple[tuple[str, ...], Optional[bool]]
+        ] = {}
 
     def remember(
         self, problem: str, bundle: str, rows: ProblemRows, learned: bool
@@ -435,6 +448,102 @@ class Tracing:
         self.remember(problem, bundles[1], rows, passed)
 
         return passed
+
+    async def is_learned_whole(
+        self,
+        problem: str,
+        stored: StoredTheme,
+        used: EvaluationData,
+        rows: ProblemRows,
+        bundles: tuple[str, str],
+    ) -> Optional[bool]:
+        """
+        評価に使う行を取り分ける前のデータのままで, モデルが学習したかを確かめる関数
+
+        このデータには評価に使う行も入っている. 手を加えたデータで学習してから元に戻した
+        モデルを通すと, 評価に使う行と同じものを学習に使っていても気付けない. フォルダ
+        は, 名前と更新時刻が同じでも中身の違うことがあるので, 必ず中身で確かめる
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        stored: StoredTheme
+            テーマ
+        used: EvaluationData
+            取り分けた評価に使う行の表
+        rows: ProblemRows
+            中身が取り分ける前のままのデータ
+        bundles: tuple[str, str]
+            is_learned と同じ
+
+        Returns
+        ----------
+        learned: Optional[bool]
+            is_learned と同じ. 学習に使ったものが全てあると確かめられなければ None
+        """
+        if not is_folder(rows.data.source):
+            learned = await self.is_learned(
+                problem, stored, used, rows, bundles
+            )
+            if learned is not None:
+                return learned
+        keeps = await self.keeps_learned(problem, stored, rows, bundles[1])
+
+        return keeps
+
+    async def keeps_learned(
+        self,
+        problem: str,
+        stored: StoredTheme,
+        rows: ProblemRows,
+        bundle: str,
+    ) -> Optional[bool]:
+        """
+        モデルが学習に使った行やファイルが, 問題のデータに全てあるかを, 中身で確かめる関
+        数
+
+        推論の段階は, 評価に使う行を取り分けるときに, 学習に使ったものが全てあるかを確か
+        める. フォルダでも, 名前や更新時刻ではなく, 学習のときの前処理をかけた後の中身で
+        見る. 取り分けたものは使わずに消す
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        stored: StoredTheme
+            テーマ
+        rows: ProblemRows
+            問題のデータ
+        bundle: str
+            モデルの推論パッケージの識別子
+
+        Returns
+        ----------
+        keeps: Optional[bool]
+            取り分けられれば True. 学習に使ったものが足りなければ False. 取り分けられない
+            作り方のモデルか, 推論の段階が答えなければ None
+        """
+        key, before = self.found.get((problem, bundle), (None, None))
+        if key == rows_key(rows):
+            return before
+        await run_in_threadpool(
+            self.store.clear_rows, stored.id, (WRITING_PREFIX, KEPT_PREFIX)
+        )
+        place = self.store.rows_place(stored.path.parent.name, WRITING_PREFIX)
+        keeps: Optional[bool] = True
+        try:
+            await write_sides(self.problems, bundle, rows.data, place)
+        except Unmatched as error:
+            if error.__cause__ is not None or error.why == UNFINISHED:
+                return None
+            edited = error.why.reason in (EDITED_FOLDER, EDITED_TABLE)
+            keeps = False if edited else None
+        finally:
+            await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
+        self.found[problem, bundle] = (rows_key(rows), keeps)
+
+        return keeps
 
     async def dataset_place(self, bundle: str) -> Optional[Path]:
         """

@@ -38,10 +38,19 @@ export interface ProjectFolder {
   reason: string | null
 }
 
+/** この問題で作ったモデルを, 作り直さずに使っている問い */
+export interface Borrower {
+  text: string
+  /** 答えを確定しているか */
+  answered: boolean
+}
+
 /** 1 つの問題の, 一緒に消える物 */
 export interface ProblemOwned {
   stages: StageOwned[]
   projects: ProjectFolder[]
+  /** 消すとモデルを使えなくなる問い */
+  borrowers: Borrower[]
 }
 
 /** 数えられなかったときの文 */
@@ -76,7 +85,7 @@ function rowsOf(value: unknown): KeptRow[] {
  */
 export function toProblemOwned(body: unknown): ProblemOwned | null {
   if (typeof body !== 'object' || body === null) return null
-  const { stages, projects } = body as Record<string, unknown>
+  const { stages, projects, borrowers } = body as Record<string, unknown>
   if (!Array.isArray(stages) || !Array.isArray(projects)) return null
   return {
     stages: stages.flatMap((item: unknown) => {
@@ -107,6 +116,11 @@ export function toProblemOwned(body: unknown): ProblemOwned | null {
           reason: textOf(value.reason),
         },
       ]
+    }),
+    borrowers: (Array.isArray(borrowers) ? borrowers : []).flatMap((item: unknown) => {
+      const { text, answered } = (item ?? {}) as Record<string, unknown>
+      const asked = textOf(text)
+      return asked === null ? [] : [{ text: asked, answered: answered === true }]
     }),
   }
 }
@@ -169,6 +183,12 @@ export async function deleteProblem(id: string, projects: boolean): Promise<stri
     return UNDELETED
   }
 }
+
+/** 問題を消すと, モデルを作り直さずに使っている問いがどうなるかの文 */
+export const borrowerText = ({ text, answered }: Borrower): string =>
+  answered
+    ? `問い「${text}」の答えは残りますが、答えの元にしたモデルを測り直せなくなります。`
+    : `問い「${text}」は、その問いの問題でモデルを作り直すまで答えられなくなります。`
 
 /** いくつかの問題の物を合わせた, 1 つの段階の物 */
 export interface StageTotal {

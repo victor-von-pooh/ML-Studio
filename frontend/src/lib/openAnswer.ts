@@ -432,7 +432,8 @@ const SHAPES: { [Key in keyof OpenForm]: (value: unknown) => boolean } = (() => 
     nextKind: (value: unknown) => QUESTION_KINDS.some((item) => item === value),
     nextCompare: text,
     nextMeasure: (value: unknown) => value === null || text(value),
-    way: (value: unknown) => NEXT_WAYS.some((item) => item === value),
+    // モデルの無い答えなので, 選んだモデルをそのまま使うことは無い
+    way: (value: unknown) => NEXT_WAYS.some((item) => item === value && item !== 'borrow'),
     begin: text,
   }
 })()

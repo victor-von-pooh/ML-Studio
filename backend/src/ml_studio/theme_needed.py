@@ -42,7 +42,7 @@ from ml_studio.theme_candidates import (
     side_with,
 )
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_looks import LOOKS_KEY, Spread
+from ml_studio.theme_looks import LOOKS_KEY, PICKED_KEY, Spread
 from ml_studio.theme_rejudge import CURRENT_GAP
 from ml_studio.theme_reports import LINEUP_KEY
 from ml_studio.theme_results import Asked
@@ -117,10 +117,13 @@ def spread_of(reply: Mapping[str, Any]) -> Spread:
     Returns
     ----------
     spread: Spread
-        並べて比べたモデルの数と, 行を足した回数
+        並べて比べたか, 前の問いまでに比べたモデルの数と, 行を足した回数
     """
+    looks, picked = reply.get(LOOKS_KEY, 0), reply.get(PICKED_KEY)
+    if picked:
+        return Spread(picked, looks, True)
     models = mapping(reply.get(LINEUP_KEY)).get("models", 1)
-    spread = Spread(models, reply.get(LOOKS_KEY, 0))
+    spread = Spread(models, looks)
 
     return spread
 

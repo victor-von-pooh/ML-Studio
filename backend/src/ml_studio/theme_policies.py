@@ -38,6 +38,7 @@ from ml_studio.theme_records import (
     Theme,
 )
 from ml_studio.theme_results import Source, pick_source, read_source
+from ml_studio.theme_store import Attached
 
 # 書き出す学習のコードの種類のうち, 方策を学習するもの (問題の設定の段階の値)
 POLICY_SKELETON = "policy"
@@ -179,7 +180,7 @@ async def read_policies(
 async def read_used(
     problems: ThemeProblems,
     problem: str,
-    question: Optional[Question],
+    attached: Optional[Attached],
     evaluation: Optional[EvaluationBase],
 ) -> Source:
     """
@@ -194,8 +195,8 @@ async def read_used(
         段階の API を呼ぶもの
     problem: str
         問題の識別子
-    question: Optional[Question]
-        問題の付いた問い. まだテーマに無ければ None
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. まだテーマに無ければ None
     evaluation: Optional[EvaluationBase]
         問いが使う評価. 無ければ None
 
@@ -210,8 +211,9 @@ async def read_used(
         段階が答えない場合
     """
     if evaluation is None or not evaluation.runs_policies():
-        return await read_source(problems, problem, question)
+        return await read_source(problems, problem, attached)
     items = await read_policies(problems, problem)
+    question = attached[1] if attached else None
     source = policy_source(problem, items, question)
 
     return source

@@ -23,6 +23,7 @@ import {
   isDimmedDone,
   isFailedResult,
   isInferWaiting,
+  isLeading,
   isPartDone,
   isPartUnstarted,
   latestExperimentOf,
@@ -274,8 +275,9 @@ function NextStepBox({
       : step.opens
         ? step.label
         : `${labelOf(step.stage)}の段階で、${step.label}`
-  // 答えを確定した問題では, 結論を見ることの代わりに, その先へ進むことを出す
-  const after = answer?.step.answered ? answer : null
+  // 答えを確定した問題では, 結論を見ることの代わりに, その先へ進むことを出す. 前の問いで選んだモデルで答えられる
+  // 問題では, 段階を進めることの代わりに, 答えることを出す
+  const after = answer !== null && isLeading(answer.step) ? answer : null
   return (
     <section
       aria-labelledby={id}
@@ -1164,7 +1166,7 @@ function Ready({
   const project = view.id
   const step = overviewStepOf(view, openPart)
   // 答えを確定するボタンは 1 つだけにする. 次にすることが別の画面 (推論の結果) を指す間は, 最新の結果に置く
-  const boxed = answer !== null && (answer.step.answered || step?.stage == null)
+  const boxed = answer !== null && (isLeading(answer.step) || step?.stage == null)
   const heldRows = held.found !== null && held.found.rows > 0 ? held.found : null
   // 除けなかった理由は, 上の知らせに出していれば, 進み具合の行では繰り返さない
   const given = view.theme?.passed ?? null

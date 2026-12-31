@@ -1522,7 +1522,7 @@ def test_remade_source(answers: Trying) -> None:
     assert start == (PROBLEM, second["evaluation"])
 
 
-@pytest.mark.parametrize("version", [13, 14, FORMAT_VERSION])
+@pytest.mark.parametrize("version", [13, 14, 17, FORMAT_VERSION])
 def test_older_environment(answers: Trying, version: int) -> None:
     """
     環境を替えた問いに引き継いだ方策の記録が無い前の版でも, 今までどおり前の方策と比べ,

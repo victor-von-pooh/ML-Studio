@@ -42,6 +42,7 @@ from ml_studio.theme_item_words import (
     CLEARED,
     COLUMNS_FIRST,
     LATE,
+    LENT_COLUMNS_FIRST,
     LOST_DATA,
     LOST_EVALUATION,
     LOST_MODEL,
@@ -89,6 +90,7 @@ from ml_studio.theme_records import (
 from ml_studio.theme_reports import learned_count
 from ml_studio.theme_results import (
     Measured,
+    Source,
     takes_own_rows,
     used_evaluation,
 )
@@ -145,7 +147,8 @@ class Learned(NamedTuple):
 # 足すように頼むもの. digest は足すデータの中身の値, evaluation は行を足す前の評価,
 # made はその行を取り分けた記録, base は実際に行を足す表かフォルダ, models は照らす全て
 # のモデル, measured は言い切れなかった結果, theme_id は足した行を置くフォルダのテーマ
-# (まだテーマに付いていない問題では, 取り分けた行の theme)
+# (まだテーマに付いていない問題では, 取り分けた行の theme). maker は, 前の問いで選んだ
+# モデルをそのまま測っているときの, そのモデルを作った問題
 class Order(NamedTuple):
     theme_id: str
     problem: str
@@ -156,6 +159,7 @@ class Order(NamedTuple):
     base: Base
     models: list[Compared]
     measured: Measured
+    maker: Optional[str] = None
 
     def unit(self) -> str:
         """
@@ -366,7 +370,7 @@ def check_revision(
 
 
 async def apart_places(
-    problems: ThemeProblems, problem: str, looked: Looked
+    problems: ThemeProblems, problem: str, source: Source, looked: Looked
 ) -> list[str]:
     """
     今の評価とは違う分け方で学習した, 必ず確かめるモデルを探す関数
@@ -380,6 +384,8 @@ async def apart_places(
         問題の一覧を読むもの
     problem: str
         問題の識別子
+    source: Source
+        答えの元にしたもの
     looked: Looked
         足す前に測って分かったこと
 
@@ -399,9 +405,9 @@ async def apart_places(
     reply = mapping((looked.standing.measured or Measured(None)).reply)
     if attached is None or made is None or not reply:
         return []
-    places = []
-    if made.problem == problem and learned_count(reply.get("measurement")):
-        places.append("this")
+    places, origin = [], source.origin(problem)
+    if made.problem == origin and learned_count(reply.get("measurement")):
+        places.append("lent" if source.lent else "this")
     if learned_count(mapping(reply.get("other")).get("measurement")):
         theme, question = open_theme(attached[0], None), attached[1]
         names = await problems.names()
@@ -754,6 +760,7 @@ class Items:
             base,
             models,
             measured,
+            before.source.lent and before.source.lent.problem,
         )
 
         return order
@@ -769,7 +776,8 @@ class Items:
         足す行を学習に使っていないかを確かめるモデルを集める関数
 
         選んだモデルと, 並べて比べているこの問題のモデルと, 比べる相手の前のモデルと, 評
-        価に使う行を取り分けた問題のモデル. まだ推論していない学習は推論パッケージが無い
+        価に使う行を取り分けた問題のモデル. 前の問いで選んだモデルをそのまま測っていれば,
+        選んだモデルがそれで, 比べる相手は無い. まだ推論していない学習は推論パッケージが無い
         ので渡せないが, 後で推論して測るときに, 足した行も入れて確かめる
         (Measures.traced)
 
@@ -806,7 +814,9 @@ class Items:
         chosen, source = mapping(before.source.result), before.source
         measured = before.looked.standing.measured or Measured(None)
         apart = apart_results(measured)
-        learned = await self.learned(problem, "this", before, made)
+        origin = source.origin(problem)
+        place = "lent" if source.lent else "this"
+        learned = await self.learned(origin, place, before, made)
         # 選んだモデルを初めにする. 足すデータの読み方は, 初めのモデルのものになる
         items = sorted(
             source.models or (chosen,),
@@ -819,17 +829,19 @@ class Items:
                 continue
             bundle = text(item.get("bundle_id"))
             if bundle is None:
-                raise Unaddable(lost_reason("this", before.unit))
+                raise Unaddable(lost_reason(place, before.unit))
             models.append(
-                Compared(problem, item["id"], bundle, *learned, "this", other)
+                Compared(origin, item["id"], bundle, *learned, place, other)
             )
-        previous = compared_model(theme, question, names)
+        previous = (
+            None if source.lent else compared_model(theme, question, names)
+        )
         # 問題を消すとモデルも消えるので, もう比べることはない
         if previous is not None and previous.problem in names:
             models.append(
                 await self.earlier(previous, "previous", before, made)
             )
-        if made.problem == problem:
+        if made.problem == origin:
             return models
         divider = own_model(theme, made.problem)
         known = {(item.problem, item.result) for item in models}
@@ -978,6 +990,14 @@ class Items:
             足した列の値がまだ評価の行に入っていないか, 評価の行が残っていない場合
         """
         theme, question = open_theme(attached[0], None), attached[1]
+        lent = before.source.lent
+        own = takes_own_rows(theme, question)
+        if lent is not None:
+            # 列の値は, モデルを作った問題のデータから入れている
+            own = made.problem == lent.problem
+            question = lent.viewed(question, made) or question.model_copy(
+                update={"separated": None}
+            )
         measured = before.looked.standing.measured or Measured(None)
         columns = mapping(mapping(measured.reply).get("widened")).get(
             "columns"
@@ -985,7 +1005,8 @@ class Items:
         if not is_separated(question, made, digest):
             if columns:
                 shown = "、".join(columns[:MAX_NAMES])
-                raise Unaddable(COLUMNS_FIRST.format(shown))
+                words = LENT_COLUMNS_FIRST if lent else COLUMNS_FIRST
+                raise Unaddable(words.format(shown))
             question = question.model_copy(update={"separated": None})
         data = evaluation.data or made.original
         base = growth_base(question, data, made)
@@ -996,8 +1017,9 @@ class Items:
             words = worded(LOST_EVALUATION, before.unit)
             raise Unaddable(words + lost_advice(before))
         # 測るときと同じく, 前の問いで取り分けた画像には, 今の問題のまとまりを付ける
-        if base.data == data and not takes_own_rows(theme, question):
-            grouped = await self.measures.grouped(problem, evaluation)
+        if base.data == data and not own:
+            origin = before.source.origin(problem)
+            grouped = await self.measures.grouped(origin, evaluation)
             base = base._replace(data=grouped.data) if grouped else base
 
         return base
@@ -1181,6 +1203,7 @@ class Items:
                 evaluation_digest=order.made.evaluation_digest,
                 base_digest=order.base.digest,
                 problem=order.problem,
+                maker=order.maker,
                 source=order.body.data,
                 source_digest=order.digest,
                 data=data,

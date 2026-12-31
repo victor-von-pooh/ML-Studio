@@ -334,6 +334,9 @@ describe('問題の無い問いの書きかけ', () => {
     }
     localStorage.setItem(key, JSON.stringify(broken))
     expect(readOpenDraft(theme, first!)).toEqual({})
+    // モデルを使わない答えなので, 選んだモデルをそのまま使う進み方は無い
+    localStorage.setItem(key, JSON.stringify({ way: 'borrow' }))
+    expect(readOpenDraft(theme, first!)).toEqual({})
     localStorage.setItem(key, '{')
     expect(readOpenDraft(theme, first!)).toEqual({})
     writeOpenDraft(theme, first!, {})

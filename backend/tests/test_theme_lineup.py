@@ -129,6 +129,33 @@ class Models(Studio):
 
         return self.infer(problem, name, spec, weight, source)
 
+    def draw(self) -> None:
+        """
+        赤い丸と青い四角の画像を置き, 仕分ける問題を 1 つ目の問題として作る関数
+
+        Returns
+        ----------
+        None
+        """
+        random = np.random.default_rng(0)
+        folder = self.root / "shapes"
+        # 丸は赤く, 四角は青い
+        for place, kind in ((0, "circle"), (2, "square")):
+            (folder / kind).mkdir(parents=True)
+            for index in range(SHOTS):
+                image = random.integers(0, 120, (SIDE, SIDE, 3))
+                image[..., place] += 100
+                Image.fromarray(image.astype(np.uint8)).save(
+                    folder / kind / f"{index:03}.png"
+                )
+        problem = ml_quest.example_problem("図形の写真の仕分け (自前の学習)")
+        problem = ml_quest.answer(
+            problem, "ml.parts.0.evaluation.metric", "accuracy"
+        )
+        self.file(FIRST).parent.mkdir(parents=True)
+        ml_quest.save_problem(problem, self.file(FIRST))
+        self.choose(FIRST, folder)
+
     def sort(self, problem: str, name: str, channels: Sequence[float]) -> str:
         """
         画像の分類の問題のモデルを学習し, 推論まで済ませたことにする関数
@@ -415,24 +442,7 @@ def test_three_images(studio: Models) -> None:
     ----------
     None
     """
-    random = np.random.default_rng(0)
-    folder = studio.root / "shapes"
-    # 丸は赤く, 四角は青い
-    for place, kind in ((0, "circle"), (2, "square")):
-        (folder / kind).mkdir(parents=True)
-        for index in range(SHOTS):
-            image = random.integers(0, 120, (SIDE, SIDE, 3))
-            image[..., place] += 100
-            Image.fromarray(image.astype(np.uint8)).save(
-                folder / kind / f"{index:03}.png"
-            )
-    problem = ml_quest.example_problem("図形の写真の仕分け (自前の学習)")
-    problem = ml_quest.answer(
-        problem, "ml.parts.0.evaluation.metric", "accuracy"
-    )
-    studio.file(FIRST).parent.mkdir(parents=True)
-    ml_quest.save_problem(problem, studio.file(FIRST))
-    studio.choose(FIRST, folder)
+    studio.draw()
     results = {
         "色を見る": studio.sort(FIRST, "色を見る", (-1.0, 0.0, 1.0)),
         "いつも丸": studio.sort(FIRST, "いつも丸", (0.0, 0.0, 0.0)),

@@ -92,6 +92,9 @@ test('3 つのモデルを同じ行で並べて 1 つを選び, 選んだモデ�
   // 4. 選んだモデルで確定して, 次の問いへ進む
   const question = `列を足すと、もっと当たるか ${opened}`
   await page.getByRole('textbox', { name: '次の問い' }).fill(question)
+  // 初めは選んだモデルをそのまま使う. 列を足してモデルを作り直すので, 選択を外す
+  await expect(page.getByRole('radio', { name: '選んだモデルをそのまま使う' })).toBeChecked()
+  await page.getByRole('radio', { name: '問題を作って進む' }).check()
   await page.getByRole('button', { name: '確定して次の問いへ進む' }).click()
   await page.waitForURL(
     (url) =>

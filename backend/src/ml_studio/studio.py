@@ -9,6 +9,7 @@
 import asyncio
 import logging
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Optional
 
@@ -50,6 +51,7 @@ from ml_studio.theme_api import (
     read_all_filled,
     theme_links,
 )
+from ml_studio.theme_borrows import borrowers
 from ml_studio.theme_first import Firsts
 from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_layers import Layers
@@ -57,12 +59,18 @@ from ml_studio.theme_measures import Measures
 from ml_studio.theme_policies import policy_items
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import THEME_NAMES, learns_policies
-from ml_studio.theme_results import UNREAD_STATE, needs_results, review_state
+from ml_studio.theme_results import (
+    UNREAD_STATE,
+    borrow_source,
+    needs_results,
+    review_state,
+)
 from ml_studio.theme_store import (
     Attached,
     ThemeError,
     ThemeStore,
     attached_questions,
+    settled,
 )
 from ml_studio.trial_api import add_trial_routes
 from ml_studio.version import studio_version
@@ -583,11 +591,18 @@ def create_studio_api(
             推論の結果を読めない場合 (read_results と同じ)
         """
         found = await read_results(stages, problem)
-        state = (
-            await read_policy_state(stages, problem, attached)
-            if attached and learns_policies(attached[0].theme, attached[1])
-            else review_state(problem, found, attached, parted)
-        )
+        placed = settled(attached)
+        if attached and learns_policies(attached[0].theme, attached[1]):
+            state = await read_policy_state(stages, problem, attached)
+        else:
+            borrowed = (
+                await borrow_source(problems, placed)
+                if placed and not found and not parted
+                else None
+            )
+            state = review_state(
+                problem, found, attached, parted, borrowed=borrowed
+            )
         latest = (overview_results(found), state)
 
         return latest
@@ -793,6 +808,43 @@ def create_studio_api(
 
         return body
 
+    async def read_borrowers(problem: str) -> list[dict[str, Any]]:
+        """
+        問題で作ったモデルを, 作り直さずに使っている問いを読む関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        found: list[dict[str, Any]]
+            問いの text と answered. その問いの問題に推論の結果があれば, 自分のモデルで
+            答えるので含めない. テーマを読めなければ空
+        """
+        try:
+            themes = await run_in_threadpool(store.list_all)
+        except ThemeError:
+            return []
+        stages = client.for_request(request_seconds)
+        found = []
+        for question in [
+            question
+            for item in themes
+            if item.theme
+            for question in borrowers(item.theme, problem)
+            if question.problem is not None
+        ]:
+            made: list[dict[str, Any]] = []
+            with suppress(StageError):
+                made = await read_results(stages, str(question.problem))
+            if not made:
+                answered = question.latest() is not None
+                found.append({"text": question.text, "answered": answered})
+
+        return found
+
     @api.get("/problems/{problem}/owned")
     async def get_owned(problem: str) -> dict[str, Any]:
         """
@@ -808,7 +860,9 @@ def create_studio_api(
         body: dict[str, Any]
             id, stages (段階ごとの stage, name, remove, keep, busy),
             projects (今あるフォルダの path, shown (ホームを ~ にした
-            場所), part, shared, reason)
+            場所), part, shared, reason), borrowers (この問題で作ったモデルを, 作り直
+            さずに使っている問いの text と answered (答えを確定したか). 消すと測れなく
+            なる)
 
         Raises
         ----------
@@ -840,6 +894,7 @@ def create_studio_api(
             "id": owned["id"],
             "stages": owned["stages"],
             "projects": projects,
+            "borrowers": await read_borrowers(problem),
         }
 
         return body
