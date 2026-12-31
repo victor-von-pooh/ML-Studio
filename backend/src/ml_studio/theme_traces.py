@@ -88,7 +88,7 @@ from ml_studio.theme_store import Attached, StoredTheme, ThemeStore
 from ml_studio.theme_units import ROWS, reply_unit
 
 # 推論の段階が取り分けられないと断る理由のうち, 学習に使ったものが問題のデータに足りない
-# ことを表すもの
+# ことを表すもの. {} には列の名前などが入る
 LOST_LEARNED = (EDITED_FOLDER, EDITED_TABLE)
 
 
@@ -314,6 +314,26 @@ def numbered_reply(
     numbered = {**reply, "numbered": name} if name else reply
 
     return numbered
+
+
+def is_lost(reason: str) -> bool:
+    """
+    学習に使ったものが問題のデータに足りないという, 推論の段階の断りかを返す関数
+
+    Parameters
+    ----------
+    reason: str
+        評価に使う行を取り分けられない理由
+
+    Returns
+    ----------
+    lost: bool
+        LOST_LEARNED のどれかの, 名前が入る所までと同じ文で始まれば True
+    """
+    heads = tuple(words.partition("{}")[0] for words in LOST_LEARNED)
+    lost = reason.startswith(heads)
+
+    return lost
 
 
 def untraced_rows(
@@ -555,7 +575,7 @@ class Tracing:
         except Unmatched as error:
             if error.__cause__ is not None or error.why == UNFINISHED:
                 raise StageError("infer") from error
-            keeps = False if error.why.reason in LOST_LEARNED else None
+            keeps = False if is_lost(error.why.reason) else None
         finally:
             await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
         self.found[problem, bundle] = (rows_key(rows), keeps)

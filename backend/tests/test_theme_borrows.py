@@ -1473,6 +1473,9 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
     assert (lent["problem"]["id"], lent["result"]) == (FIRST, made)
     found = studio.measure(following, line=0.7)
     assert found["measurement"] and "good" not in found["verdicts"]
+    # モデルを作った問題のデータは, この問いの画面では戻せない
+    assert "戻して学習し直す" not in str(found)
+    assert REMAKE_LENT in str(found)
 
 
 def test_grown_folder(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:

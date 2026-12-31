@@ -6,8 +6,10 @@ import pytest
 from test_theme_rows import write_rows
 
 from ml_studio.theme_records import EvaluationData, SetAside
+from ml_studio.theme_reports import keep_text, own_untraced, untraced_text
 from ml_studio.theme_rows import file_digest
 from ml_studio.theme_traces import Compared, compare_tables, is_sure
+from ml_studio.theme_units import ITEMS, ROWS
 
 Rows = list[list[str]]
 
@@ -303,3 +305,37 @@ def test_rows_without_numbers(tmp_path: Path) -> None:
     # 正解のほかに同じ列が無ければ, 比べられない
     found = compared(tmp_path, MEMBERS, ["churned"])
     assert found == Compared(len(MEMBERS))
+
+
+@pytest.mark.parametrize(
+    ("unit", "place"), [(ROWS, "表"), (ITEMS, "フォルダ")]
+)
+def test_words_without_previous(unit: str, place: str) -> None:
+    """
+    評価に使う行を取り分けた問題のモデルでは, 無い「前の問題」を指さず, 取り分ける前のデー
+    タに戻すことを案内することを確かめる関数
+
+    Parameters
+    ----------
+    unit: str
+        評価に使うデータの数え方
+    place: str
+        戻すデータの呼び方
+
+    Returns
+    ----------
+    None
+    """
+    reply = {
+        "measurement": {"learned_checked": False},
+        "untraced": untraced_text(3, "months", unit),
+        "untraced_next": keep_text(unit),
+    }
+    told = own_untraced(reply)
+    note, advice = told["untraced"], told["untraced_next"]
+    assert "前の問題" not in note + advice
+    assert "評価用に取り分ける前のデータに" in note
+    assert advice == (
+        f"評価用に取り分ける前と同じ{place}に戻して学習し直すと、確かめられます。"
+    )
+    assert note.endswith(advice)

@@ -62,8 +62,8 @@ def evaluation_rows(
     rows = FirstRows(
         theme=theme_id,
         evaluation=evaluation.id,
-        # どの推論パッケージで取り分けたかは評価に残っていない. どれとも違う値にして, 次
-        # に測るときに, 今のモデルでも同じ取り分け方になるかを必ず確かめる
+        # 取り分けたモデル (made の bundle) が, 今のモデルとは限らない. どれとも違う値にし
+        # て, 次に測るときに, 今のモデルでも同じ取り分け方になるかを必ず確かめる
         bundle=evaluation.id,
         data=data,
         made=made,

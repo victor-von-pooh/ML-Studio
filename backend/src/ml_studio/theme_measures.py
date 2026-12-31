@@ -1600,7 +1600,8 @@ class Measures:
             measured = await self.traced(
                 origin, attached, subject, result, measured, lent
             )
-            if measured.reply is not None:
+            # 前の問いで選んだモデルの文は, 下の lent_measured が替える
+            if measured.reply is not None and lent is None:
                 told = own_untraced(measured.reply)
                 measured = measured._replace(reply=told)
         if lent is not None:

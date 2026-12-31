@@ -64,7 +64,7 @@ from ml_studio.theme_rows import (
 )
 from ml_studio.theme_separate import NOTHING_HELD, TABLED_FOLDER
 from ml_studio.theme_store import LOST_ROWS, ROWS_DIR_NAME, ThemeStore
-from ml_studio.theme_traces import LOST_LEARNED, Tracing
+from ml_studio.theme_traces import LOST_LEARNED, Tracing, is_lost
 from ml_studio.theme_units import ITEMS, ROWS, loader_unit, worded
 
 # 画像の分類の課題のフォルダと, その読み込みの名前と設定
@@ -819,7 +819,7 @@ def test_replaced_after_learning(answers: Folding, broken: str) -> None:
     assert told in seen["report"]["notes"]
 
 
-def test_refusals() -> None:
+def test_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     学習に使ったものが足りないという推論の段階の断りを, 全て見分けていることを確かめる関
     数
@@ -829,7 +829,8 @@ def test_refusals() -> None:
 
     Parameters
     ----------
-    None
+    monkeypatch: pytest.MonkeyPatch
+        列の名前の入る断りへの差し替え
 
     Returns
     ----------
@@ -843,6 +844,14 @@ def test_refusals() -> None:
         and "取り分けるには、学習に使ったとき" in words
     }
     assert told == set(LOST_LEARNED)
+    # 取り分けられない作り方の断りとは取り違えない
+    assert all(is_lost(words.format("年齢")) for words in told)
+    assert not is_lost(folder_sides.NO_RECORD)
+    assert not is_lost(set_aside.NO_RECORD)
+    # 列の名前の入る断りも見分ける
+    words = "列 ({}) の値が、学習に使ったときと違います。"
+    monkeypatch.setattr(theme_traces, "LOST_LEARNED", (words,))
+    assert is_lost(words.format("年齢")) and not is_lost(EDITED)
 
 
 def test_unanswered_check_is_not_sure(
