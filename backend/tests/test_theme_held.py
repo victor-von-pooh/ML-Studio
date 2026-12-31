@@ -1479,6 +1479,8 @@ def test_kept_rest(refilling: Refilling) -> None:
     None
     """
     third = refilling.walk("new", 0)
+    # 1 つ目の問いでは, 取り分けた時の表で学習したかを確かめている
+    refilling.widening.widened.clear()
     # 残りの行のままなので, 測れなくても, 足した列の値を入れに行かない
     refilling.meter.refusal = HTTPException(400, NO_COLUMN)
     assert NO_COLUMN in refilling.measured(third)["reason"]

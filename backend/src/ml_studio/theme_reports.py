@@ -305,6 +305,21 @@ UNSURE_ITEMS = (
     "問題と同じフォルダに戻し、評価用のデータを除いて学習してください。"
 )
 
+# 前の問題のデータの呼び方と, 評価に使うものを取り分けた問題のモデルに向けた言い方. その
+# 問題には, 前の問題が無い
+CUT_DATA = "評価用に取り分ける前のデータ"
+OWN_NAMES = (
+    (
+        KEEP_NUMBERS,
+        "評価用に取り分ける前と同じ表に戻して学習し直すと、確かめられます。",
+    ),
+    ("前の問題のデータ", CUT_DATA),
+    (
+        "前の問題と同じフォルダに戻し、評価用のデータを除いて",
+        "評価用に取り分ける前と同じフォルダに戻して",
+    ),
+)
+
 # 新しい行と評価に使う行を, 番号の列で見分けたことの文
 NUMBERED_ROWS = "評価用の行と新しい行は、列「{}」の値で見分けました。"
 
@@ -1956,7 +1971,7 @@ def lent_words(words: str) -> str:
     for before, after in (
         (NEW_NAME, LENT_NAME),
         (THIS_DATA, LENT_DATA),
-        ("前の問題のデータ", "評価用の行を取り分ける前のデータ"),
+        ("前の問題のデータ", CUT_DATA),
     ):
         changed = changed.replace(before, after)
 
@@ -2010,6 +2025,33 @@ def lent_untraced(reply: dict[str, Any]) -> dict[str, Any]:
     note = reply.get("untraced")
     words = lent_words(note) if note else f"{LENT_UNSURE}{REMAKE_LENT}"
     told = untraced_reply(reply, words, REMAKE_LENT)
+
+    return told
+
+
+def own_untraced(reply: dict[str, Any]) -> dict[str, Any]:
+    """
+    評価に使う行を取り分けた問題のモデルで, 学習に使った行が混ざっていないと言い切れない
+    ときの文を替える関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    told: dict[str, Any]
+        untraced と untraced_next の, 前の問題の呼び方を替えた返事. 言い切れていれば, その
+        まま
+    """
+    if is_checked(reply):
+        return reply
+    told = dict(reply)
+    for name in ("untraced", "untraced_next"):
+        for before, after in OWN_NAMES:
+            if told.get(name):
+                told[name] = told[name].replace(before, after)
 
     return told
 

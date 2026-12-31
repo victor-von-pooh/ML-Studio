@@ -480,6 +480,7 @@ def test_set_aside(answers: Rows) -> None:
     }
     record = evaluation["set_aside"]
     assert record["problem"] == PROBLEM
+    assert record["bundle"] == answers.asked[0][0]
     assert record["original"]["source"] == answers.source
     assert record["original"]["options"] == OPTIONS
     assert record["original_digest"] == file_digest(answers.source)

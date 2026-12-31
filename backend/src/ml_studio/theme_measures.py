@@ -114,6 +114,7 @@ from ml_studio.theme_reports import (
     lent_words,
     measured_draft,
     measured_evidence,
+    own_untraced,
     untraced_reply,
     with_title,
     without_settings,
@@ -1589,19 +1590,20 @@ class Measures:
             measured = checked_rows(measured, total)
         elif not (
             is_checked_model(evaluation.added, origin, result)
-            and (
-                lent is None
-                or await self.learned_split(
-                    origin, stored, evaluation, subject, measured
-                )
+            and await self.learned_split(
+                origin, stored, evaluation, subject, measured
             )
         ):
             # 後から足した行は, この問題のデータから取り分けたものではない. 足すときに
             # 照らしていないモデルでは, 学習に使っていないかを確かめる. 取り分けた後に入
-            # れ直した表で学習した, 前の問いで選んだモデルも同じ
+            # れ直したデータで学習したモデルも同じ
             measured = await self.traced(
                 origin, attached, subject, result, measured, lent
             )
+            # 前の問いで選んだモデルの文は, 下の lent_measured が替える
+            if measured.reply is not None and lent is None:
+                told = own_untraced(measured.reply)
+                measured = measured._replace(reply=told)
         if lent is not None:
             measured = lent_measured(measured)
         if grouped is not None and grouped.shared and measured.reply:
@@ -1794,30 +1796,37 @@ class Measures:
         Returns
         ----------
         learned: bool
-            取り分ける前のデータか, 取り分けた後の残りだけで学習していれば True. 測れていな
-            いか, もう控えめにしてあれば, 確かめることが無いので True
+            行を取り分けたモデルか, 取り分ける前のデータか取り分けた後の残りだけで学習した
+            モデルなら True. 測れていないか, もう控えめにしてあれば, 確かめることが無いの
+            で True
         """
         made, used = evaluation.set_aside, evaluation.data
         if measured.reply is None or not is_checked(measured.reply):
             return True
         if made is None or used is None:
             return False
+        if made.bundle == subject.bundle:
+            return True
         bundles = await self.bundles(stored, made, subject)
-        # 残りの行の表は取り分けたときに書いたもので, 問題のデータを入れ直しても消えない
+        rows = await problem_rows(self.problems, problem)
+        if (
+            rows is not None
+            and rows.digest == made.original_digest
+            and await self.tracing.is_learned_whole(
+                problem, stored, used, rows, bundles
+            )
+        ):
+            return True
+        # 取り分ける前の表は入れ直すと消えるが, 残りの行の表は取り分けたときに書いたもの
+        # で, 消えない. 残りのフォルダでは, 取り分けられる件が残っていないので確かめられな
+        # い
         rest = await run_in_threadpool(
             data_digest, made.rest.source, made.rest.options
         )
-        if rest == made.rest_digest and await self.tracing.is_learned(
-            problem, stored, used, ProblemRows(made.rest, rest, ()), bundles
-        ):
-            return True
-        # 取り分ける前のデータは入れ直すと消えるが, 同じ中身のものに選び直してあれば, そこ
-        # で確かめられる
-        rows = await problem_rows(self.problems, problem)
-        if rows is None or rows.digest != made.original_digest:
+        if rest != made.rest_digest or data_unit(made.rest) != ROWS:
             return False
-        learned = await self.tracing.is_learned_whole(
-            problem, stored, used, rows, bundles
+        learned = await self.tracing.is_learned(
+            problem, stored, used, ProblemRows(made.rest, rest, ()), bundles
         )
 
         return bool(learned)

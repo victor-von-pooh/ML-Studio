@@ -12,6 +12,8 @@ import pytest
 import yaml
 from fastapi import HTTPException
 from ml_eda.media import list_files
+from ml_inference import folder_sides, pair_sides, set_aside
+from ml_inference.folder_sides import EDITED
 from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT, brief
 from test_measures import (
     HELD,
@@ -23,7 +25,7 @@ from test_measures import (
     sent_evidence,
 )
 
-from ml_studio import answer_api, theme_rows
+from ml_studio import answer_api, theme_rows, theme_traces
 from ml_studio.theme_folders import (
     REMEMBERED,
     FileKey,
@@ -62,6 +64,7 @@ from ml_studio.theme_rows import (
 )
 from ml_studio.theme_separate import NOTHING_HELD, TABLED_FOLDER
 from ml_studio.theme_store import LOST_ROWS, ROWS_DIR_NAME, ThemeStore
+from ml_studio.theme_traces import LOST_LEARNED, Tracing, is_lost
 from ml_studio.theme_units import ITEMS, ROWS, loader_unit, worded
 
 # 画像の分類の課題のフォルダと, その読み込みの名前と設定
@@ -248,11 +251,17 @@ class Folding(Measuring):
         ----------
         found: Any
             evaluation と rest の path, rows, options, loader と, unit,
-            excluded, reason
+            excluded, reason. 学習に使った画像が足りないか, 評価に使える画像が無ければ
+            reason だけ
         """
         self.asked.append((bundle, body))
         source, place = Path(body["source"]), Path(body["directory"])
         assert not place.exists()
+        contents = set(folder_contents(source).values())
+        if not self.meter.learned.get(bundle, set()) <= contents:
+            return {"reason": EDITED}
+        if not any(self.is_held(name) for name in item_names(source)):
+            return {"reason": "評価に使える件がありません。"}
         found: dict[str, Any] = {
             "reason": None,
             "excluded": len(self.excluded),
@@ -607,6 +616,34 @@ def test_first_question_is_measured(answers: Folding) -> None:
     assert Path(used).parent == place
 
 
+def test_touched_folder(
+    answers: Folding, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習に使ったフォルダを更新時刻だけで見分けて, 替わったと出ても, フォルダの中身が取り
+    分けた時のままなら, 1 つ目の問いの答えを控えめにしないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Folding
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        学習に使ったフォルダの見分け方の差し替え
+
+    Returns
+    ----------
+    None
+    """
+
+    async def is_trained(*_: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(Tracing, "is_trained", is_trained)
+    assert answers.first()["report"]["lead"] == (
+        f"モデルが学習に使っていない {HELD} 件で測りました。"
+    )
+
+
 @pytest.mark.parametrize("broken", ["gone", "less", "more"])
 def test_first_folder_is_cut_again(answers: Folding, broken: str) -> None:
     """
@@ -773,7 +810,79 @@ def test_replaced_after_learning(answers: Folding, broken: str) -> None:
             os.utime(place, (later, later))
     seen = answers.measured(problem, kind="choose")
     assert seen["improved"] is False
-    assert worded(REPLACED_ROWS, ITEMS) in seen["report"]["notes"]
+    # 学習に使った画像が全て残っていれば, 足した画像があることだけを知らせる
+    told = (
+        UNTRACED_ITEMS.format(1)
+        if broken == "more"
+        else worded(REPLACED_ROWS, ITEMS)
+    )
+    assert told in seen["report"]["notes"]
+
+
+def test_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    学習に使ったものが足りないという推論の段階の断りを, 全て見分けていることを確かめる関
+    数
+
+    見分けていない断りは, 名前と更新時刻で確かめる. 中だけを変えた写しで学習していても気
+    付けない. 推論の段階の版を上げて断りが増えたら, LOST_LEARNED に足す
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        列の名前の入る断りへの差し替え
+
+    Returns
+    ----------
+    None
+    """
+    told = {
+        words
+        for module in (set_aside, folder_sides, pair_sides)
+        for words in vars(module).values()
+        if isinstance(words, str)
+        and "取り分けるには、学習に使ったとき" in words
+    }
+    assert told == set(LOST_LEARNED)
+    # 取り分けられない作り方の断りとは取り違えない
+    assert all(is_lost(words.format("年齢")) for words in told)
+    assert not is_lost(folder_sides.NO_RECORD)
+    assert not is_lost(set_aside.NO_RECORD)
+    # 列の名前の入る断りも見分ける
+    words = "列 ({}) の値が、学習に使ったときと違います。"
+    monkeypatch.setattr(theme_traces, "LOST_LEARNED", (words,))
+    assert is_lost(words.format("年齢")) and not is_lost(EDITED)
+
+
+def test_unanswered_check_is_not_sure(
+    answers: Folding, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習に使った画像が全てあるかを推論の段階が答えなければ, 名前と更新時刻が同じでも言い
+    切らず, 答えるようになれば言い切ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Folding
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えない呼び出しへの差し替え
+
+    Returns
+    ----------
+    None
+    """
+
+    async def refuse(*_: Any) -> None:
+        raise theme_rows.Unmatched(theme_rows.UNFINISHED)
+
+    problem = answers.begin()
+    answers.learn(problem)
+    with monkeypatch.context() as patch:
+        patch.setattr(theme_traces, "write_sides", refuse)
+        seen = answers.measured(problem, kind="choose")
+        assert seen["measurement"] and seen["improved"] is False
+    assert answers.measured(problem, kind="choose")["improved"] is True
 
 
 def test_unread_package_is_not_sure(answers: Folding) -> None:
