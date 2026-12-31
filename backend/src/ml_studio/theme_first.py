@@ -34,7 +34,6 @@ from ml_studio.theme_added import (
     WRONG_BASE,
     left_words,
 )
-from ml_studio.theme_columns import ProblemRows
 from ml_studio.theme_dropped import cleared_records, count_missing
 from ml_studio.theme_looks import looked_limits
 from ml_studio.theme_measures import (
@@ -1171,10 +1170,6 @@ class Firsts:
                 self.failed[problem] = (origin, error.why)
             raise
         self.failed.pop(problem, None)
-        # 取り分けられたので, 学習に使ったものは全てこのデータにある
-        self.measures.tracing.remember_found(
-            problem, origin.bundle, ProblemRows(data, origin.digest, ()), True
-        )
         rows = FirstRows(
             theme=theme_id,
             evaluation=evaluation_id,

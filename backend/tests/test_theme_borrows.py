@@ -378,6 +378,24 @@ class Chain(Models):
 
         return place
 
+    def forget(self) -> None:
+        """
+        評価を, 取り分けたモデルを記録するようになる前のものにする関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        record = yaml.safe_load(self.record().read_text("utf-8"))
+        for item in record["evaluations"]:
+            assert item["set_aside"].pop("bundle")
+        written = yaml.safe_dump(record, allow_unicode=True, sort_keys=False)
+        self.record().write_text(written, "utf-8")
+
 
 @pytest.fixture
 def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Chain:
@@ -1073,7 +1091,7 @@ def test_older_record(studio: Chain) -> None:
     """
     _, following, _ = studio.lead()
     record = yaml.safe_load(studio.record().read_text("utf-8"))
-    assert record["format_version"] == FORMAT_VERSION == 18
+    assert record["format_version"] == FORMAT_VERSION == 19
     record["format_version"] = 17
     for question in record["questions"]:
         del question["borrows"]
@@ -1207,13 +1225,13 @@ def test_unmeasured_count(
 
 
 @pytest.mark.parametrize(
-    "kind", ["edited", "reverted", "swapped", "lost", "gone"]
+    "kind", ["edited", "reverted", "swapped", "lost", "gone", "known"]
 )
 def test_changed_before_learning(studio: Chain, kind: str) -> None:
     """
     評価用の行を取り分けた問題で, 値を少し変えた評価用の行を後から学習したモデルでは「使っ
     てよい」と答えられず, 取り分けた時の表で学習したモデルなら, その表が後で消えても,
-    残りの行の表があれば答えられることを確かめる関数
+    残りの行の表か, そのモデルで取り分けた記録があれば答えられることを確かめる関数
 
     Parameters
     ----------
@@ -1222,7 +1240,8 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
     kind: str
         値を変えた表に入れ直して学習したなら edited, その後に元の表に戻したなら reverted, 残
         りの行の表がその表に書き換わったなら swapped. 学習した後に, 取り分ける前の表が消え
-        たなら lost, 残りの行の表も消えて, 問題のデータも書き換わったなら gone
+        たなら lost, 残りの行の表も消えて, 問題のデータも書き換わったなら gone と known.
+        known だけは, 取り分けたモデルの記録がある
 
     Returns
     ----------
@@ -1251,6 +1270,7 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
             if "180 行あります" in item
         ]
         assert reason.startswith("この問題のデータに、")
+        assert "前の問題" not in str(first)
         studio.confirm(FIRST, USABLE)
     if kind == "reverted":
         studio.choose(FIRST, whole)
@@ -1263,14 +1283,16 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
     if kind == "swapped":
         Path(made["rest"]["source"]).write_text(text, "utf-8")
     if kind in ("lost", "gone"):
+        studio.forget()
+    if kind in ("lost", "gone", "known"):
         for name in ("original", "rest")[: 1 if kind == "lost" else 2]:
             Path(made[name]["source"]).unlink()
-    if kind == "gone":
+    if kind in ("gone", "known"):
         whole.write_text(text, "utf-8")
 
     assert studio.draft(following)["lent"]["problem"]["id"] == FIRST
     found = studio.measure(following, line=0.6)
-    assert ("good" in found["verdicts"]) is (kind == "lost"), found
+    assert ("good" in found["verdicts"]) is (kind in ("lost", "known")), found
     if kind == "edited":
         limits = found["draft"]["limits"]
         assert any(
@@ -1312,7 +1334,8 @@ def test_remembered_tables(
     sent = {"evaluation": studio.draft(FIRST)["draft"]["evaluation"]}
     for line in (0.6, 0.65):
         assert studio.measure(FIRST, line=line, **sent)["measurement"]
-    assert len(asked) == len(set(asked)) == 2
+    # 評価用の行を取り分けたモデルは, 確かめるまでもない
+    assert len(asked) == 1
 
     # 値を変えた表で学習したモデルは, 問題の今の表と残りの行の表の両方で確かめる
     studio.confirm(FIRST, USABLE, CHOOSE)
@@ -1377,6 +1400,7 @@ def test_unanswered_check(
         problem, CHOOSING, USABLE, carries="previous", answer="前のまま"
     )["next"]["problem"]
     # 前の問いで確かめたことを覚えていない, 立ち上げ直した後と同じにする
+    studio.forget()
     monkeypatch.setattr(theme_traces, "rows_key", lambda _: (object(),))
     monkeypatch.setattr(theme_traces, "fill_columns", fail)
     if kind == "silent":
@@ -1434,6 +1458,7 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
     # 評価用の画像を取り分けた問いでも同じ. 元に戻す前も後も変わらない
     first = studio.measure(FIRST, line=0.7)
     assert first["measurement"] and "good" not in first["verdicts"]
+    assert "前の問題" not in str(first)
     studio.confirm(FIRST, USABLE)
     if kind != "left":
         studio.choose(FIRST, shapes)
@@ -1448,6 +1473,52 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
     assert (lent["problem"]["id"], lent["result"]) == (FIRST, made)
     found = studio.measure(following, line=0.7)
     assert found["measurement"] and "good" not in found["verdicts"]
+
+
+def test_grown_folder(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    評価用の画像を取り分けたモデルは, その後に問題のフォルダに画像を足しても, 答えを控えめ
+    にせず, 足した画像も学習すると, 何を元に戻せばよいかを知らせることを確かめる関数
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+    monkeypatch: pytest.MonkeyPatch
+        確かめる呼び出しが要らないことを確かめるための差し替え
+
+    Returns
+    ----------
+    None
+    """
+    asked = []
+
+    async def counted(*parts: Any) -> Any:
+        asked.append(parts[1])
+        return await write_sides(*parts)
+
+    seen = (-1.0, 0.0, 1.0)
+    studio.draw()
+    studio.usual = "circle"
+    studio.sort(FIRST, "色を見る", seen)
+    studio.confirm(FIRST, USABLE, CHOOSE)
+    grown = studio.root / "grown"
+    shutil.copytree(studio.root / "shapes", grown)
+    picture = min(studio.repaint().rglob("*.png"))
+    shutil.copy(picture, grown / picture.parent.name / "added.png")
+    studio.choose(FIRST, grown)
+    monkeypatch.setattr(theme_traces, "write_sides", counted)
+    found = studio.measure(FIRST, line=0.7)
+    assert not asked and found["draft"]["verdict"] == "good"
+
+    studio.sort(FIRST, "足して学習", seen)
+    found = studio.measure(FIRST, line=0.7)
+    assert len(asked) == 1 and "good" not in found["verdicts"]
+    (reason,) = [
+        item for item in found["draft"]["limits"] if "1 件は、" in item
+    ]
+    assert "評価用に取り分ける前のデータにありません" in reason
+    assert "評価用に取り分ける前と同じフォルダに戻して学習し直す" in reason
 
 
 def test_repainted_next(studio: Chain) -> None:

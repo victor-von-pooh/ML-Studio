@@ -12,6 +12,7 @@ import pytest
 import yaml
 from fastapi import HTTPException
 from ml_eda.media import list_files
+from ml_inference import folder_sides, pair_sides, set_aside
 from ml_inference.folder_sides import EDITED
 from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT, brief
 from test_measures import (
@@ -63,7 +64,7 @@ from ml_studio.theme_rows import (
 )
 from ml_studio.theme_separate import NOTHING_HELD, TABLED_FOLDER
 from ml_studio.theme_store import LOST_ROWS, ROWS_DIR_NAME, ThemeStore
-from ml_studio.theme_traces import Tracing
+from ml_studio.theme_traces import LOST_LEARNED, Tracing
 from ml_studio.theme_units import ITEMS, ROWS, loader_unit, worded
 
 # 画像の分類の課題のフォルダと, その読み込みの名前と設定
@@ -816,6 +817,32 @@ def test_replaced_after_learning(answers: Folding, broken: str) -> None:
         else worded(REPLACED_ROWS, ITEMS)
     )
     assert told in seen["report"]["notes"]
+
+
+def test_refusals() -> None:
+    """
+    学習に使ったものが足りないという推論の段階の断りを, 全て見分けていることを確かめる関
+    数
+
+    見分けていない断りは, 名前と更新時刻で確かめる. 中だけを変えた写しで学習していても気
+    付けない. 推論の段階の版を上げて断りが増えたら, LOST_LEARNED に足す
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    told = {
+        words
+        for module in (set_aside, folder_sides, pair_sides)
+        for words in vars(module).values()
+        if isinstance(words, str)
+        and "取り分けるには、学習に使ったとき" in words
+    }
+    assert told == set(LOST_LEARNED)
 
 
 def test_unanswered_check_is_not_sure(

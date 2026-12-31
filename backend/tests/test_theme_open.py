@@ -546,7 +546,7 @@ def test_start_without_problem(answers: Opening) -> None:
     record = yaml.safe_load(
         next(answers.directory.glob("*/theme.yaml")).read_text("utf-8")
     )
-    assert record["format_version"] == FORMAT_VERSION == 18
+    assert record["format_version"] == FORMAT_VERSION == 19
     assert answers.written == []
 
 

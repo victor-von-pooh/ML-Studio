@@ -58,8 +58,8 @@ from ml_studio.stages import is_identifier
 # と left と rest_digest を足した. 15 で数の表の出どころの layers と source を,
 # 16 で評価の added と dropped, set_aside の added_rows, 問いの separated の added_rows を
 # 足した. 17 で問いの begun を, 18 で問いの borrows と, 結論の borrowed と candidates と,
-# 行を足した記録の maker を足した
-FORMAT_VERSION: Literal[18] = 18
+# 行を足した記録の maker を, 19 で set_aside の bundle を足した
+FORMAT_VERSION: Literal[19] = 19
 
 # 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
 # 古いバージョン. 評価の違う問いとは比べなくなったので, 前の版の記録には読むときに補う
@@ -520,7 +520,9 @@ class EvaluationEdit(EvaluationInput, Seen):
 # added_rows を引き, ほかの 2 つの行の数を足すと, 取り分ける前の行の数になる.
 # 次の問題を作るときに, 元の問題のデータがどちらなのかを中身で見分けるためと,
 # 取り分け直した行が前と同じかを確かめるために, ファイルの sha256 も持つ
-# (evaluation_digest は, 評価に使う行の表のもの)
+# (evaluation_digest は, 評価に使う行の表のもの). bundle は, 取り分けたモデルの推論パッケ
+# ージ. 取り分けるときに, 学習に使ったものが全て元のデータにあると確かめているので, この
+# モデルは後から確かめ直さなくてよい. 記録するようになる前に取り分けたものでは None
 class SetAside(Record):
     problem: Identifier
     original: EvaluationData
@@ -532,6 +534,7 @@ class SetAside(Record):
     rest_rows: RowCount
     excluded_rows: Excluded
     added_rows: Excluded = 0
+    bundle: Optional[Identifier] = None
 
     def split_rows(self) -> int:
         """
@@ -1441,7 +1444,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[18], BeforeValidator(upgrade_version)
+        Literal[19], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime

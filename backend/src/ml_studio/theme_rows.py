@@ -801,6 +801,7 @@ async def cut_rows(
             evaluation_rows=sides.evaluation.rows,
             rest_rows=sides.rest.rows,
             excluded_rows=sides.excluded,
+            bundle=bundle,
         )
     except ValidationError as error:
         raise Unmatched(UNFINISHED) from error

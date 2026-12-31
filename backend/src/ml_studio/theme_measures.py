@@ -114,6 +114,7 @@ from ml_studio.theme_reports import (
     lent_words,
     measured_draft,
     measured_evidence,
+    own_untraced,
     untraced_reply,
     with_title,
     without_settings,
@@ -1599,6 +1600,9 @@ class Measures:
             measured = await self.traced(
                 origin, attached, subject, result, measured, lent
             )
+            if measured.reply is not None:
+                told = own_untraced(measured.reply)
+                measured = measured._replace(reply=told)
         if lent is not None:
             measured = lent_measured(measured)
         if grouped is not None and grouped.shared and measured.reply:
@@ -1791,14 +1795,17 @@ class Measures:
         Returns
         ----------
         learned: bool
-            取り分ける前のデータか, 取り分けた後の残りだけで学習していれば True. 測れていな
-            いか, もう控えめにしてあれば, 確かめることが無いので True
+            行を取り分けたモデルか, 取り分ける前のデータか取り分けた後の残りだけで学習した
+            モデルなら True. 測れていないか, もう控えめにしてあれば, 確かめることが無いの
+            で True
         """
         made, used = evaluation.set_aside, evaluation.data
         if measured.reply is None or not is_checked(measured.reply):
             return True
         if made is None or used is None:
             return False
+        if made.bundle == subject.bundle:
+            return True
         bundles = await self.bundles(stored, made, subject)
         rows = await problem_rows(self.problems, problem)
         if (

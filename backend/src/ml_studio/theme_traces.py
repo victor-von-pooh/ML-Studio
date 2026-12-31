@@ -87,6 +87,10 @@ from ml_studio.theme_rows import (
 from ml_studio.theme_store import Attached, StoredTheme, ThemeStore
 from ml_studio.theme_units import ROWS, reply_unit
 
+# 推論の段階が取り分けられないと断る理由のうち, 学習に使ったものが問題のデータに足りない
+# ことを表すもの
+LOST_LEARNED = (EDITED_FOLDER, EDITED_TABLE)
+
 
 # 問題のデータと, 前の問題の行を比べた結果. strange は前の問題のどの行とも合わない行の
 # 数, column は値か書き方が前の問題と違う列の名前 (1 つに決まらなければ None),
@@ -500,33 +504,6 @@ class Tracing:
 
         return learned
 
-    def remember_found(
-        self,
-        problem: str,
-        bundle: str,
-        rows: ProblemRows,
-        keeps: Optional[bool],
-    ) -> None:
-        """
-        モデルが学習に使った行やファイルが, 問題のデータに全てあったかを覚える関数
-
-        Parameters
-        ----------
-        problem: str
-            問題の識別子
-        bundle: str
-            モデルの推論パッケージの識別子
-        rows: ProblemRows
-            問題のデータ
-        keeps: Optional[bool]
-            keeps_learned の値
-
-        Returns
-        ----------
-        None
-        """
-        self.found[problem, bundle] = (rows_key(rows), keeps)
-
     async def keeps_learned(
         self,
         problem: str,
@@ -557,7 +534,8 @@ class Tracing:
         ----------
         keeps: Optional[bool]
             取り分けられれば True. 学習に使ったものが足りなければ False. 取り分けられない
-            作り方のモデルなら None
+            訳がほかにあれば None (取り分けられない作り方のモデルか, 学習に使ったものは全
+            てあるのに, 評価に使えるものが残らない)
 
         Raises
         ----------
@@ -577,11 +555,10 @@ class Tracing:
         except Unmatched as error:
             if error.__cause__ is not None or error.why == UNFINISHED:
                 raise StageError("infer") from error
-            edited = error.why.reason in (EDITED_FOLDER, EDITED_TABLE)
-            keeps = False if edited else None
+            keeps = False if error.why.reason in LOST_LEARNED else None
         finally:
             await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
-        self.remember_found(problem, bundle, rows, keeps)
+        self.found[problem, bundle] = (rows_key(rows), keeps)
 
         return keeps
 
