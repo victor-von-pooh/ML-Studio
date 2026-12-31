@@ -47,6 +47,20 @@ make serve
 
 普段の場所に戻すには, 端末を開き直してから起動する. `mktemp -d` の場所は OS が後で消すことがあるので, 残したいものはそこで作らない.
 
+## 相談に答える LLM
+
+問題の設定の「相談する」では, PC の中で動く LLM が返事を書く. LLM は最初は入っていない. 使うときは ML-Studio を止めて次を実行し, 起動し直す. 約 3 GB をダウンロードする.
+
+```bash
+make advisor
+```
+
+- Apple silicon の Mac でだけ動く
+- 質問と問題の中身は PC の外に送らない
+- 返事を書く間は, メモリを約 4 GB 使う. 書き終えると約 2.4 GB に減り, 5 分の間に次の相談が無ければ全て手放す
+- `make setup` か `make update` を実行した後は, もう一度 `make advisor` を実行する. LLM は PC に残っているので, ダウンロードし直さない
+- `make extras` で足した extra は残る
+
 ## 外部のライブラリの部品を足す
 
 ML-Studio に最初から入っている外部のライブラリは torchvision, transformers (extra の名前は huggingface), diffusers だ. ほかのライブラリ (timm, einops など) は, モデルの作成・選定の段階で, よく使う部品だけが薄い色で出て, 置けない. extra を足すと, そのライブラリの部品が全て出て置けるようになる. 足すときは ML-Studio を止めて次のどれかを実行し, 起動し直す.

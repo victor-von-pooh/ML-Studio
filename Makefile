@@ -34,7 +34,7 @@ ADDED_EXTRAS = $(strip $(filter-out $(DEFAULT_EXTRA),$(EXTRAS)))
 # 既定は一番新しいタグ. 同じ名前の環境変数は読まないよう ?= にしない)
 VERSION :=
 
-.PHONY: doctor doctor-tools check-port setup update extras extras-list dev dev-backend dev-frontend build serve check
+.PHONY: doctor doctor-tools check-port setup update extras extras-list advisor dev dev-backend dev-frontend build serve check
 
 # 導入と起動に要るツール (uv, Node.js, pnpm, git) とポートの確認. 足りなければ
 # 入れ方を出して止める (scripts/doctor.py. 標準の Python だけで動く)
@@ -89,6 +89,12 @@ endif
 extras-list:
 	@test -x backend/.venv/bin/python || { echo "ML-Studio の環境がありません. 先に make setup を実行してください"; exit 1; }
 	@cd backend && .venv/bin/python ../scripts/check_extras.py --list
+
+# 問題の設定の段階で, 迷った問いの相談に答える LLM (約 3 GB) を入れる. Apple
+# silicon の Mac でだけ動く. 前に make extras で足した extra は残す (--inexact).
+# make setup をやり直すとライブラリが外れるので, もう一度実行する (LLM は残る)
+advisor:
+	cd backend && uv sync --inexact --extra advisor && uv run --extra advisor python -m ml_pathfinder.advisor
 
 # 開発用のサーバー (API と画面を並べて起動. 別々の端末なら dev-backend と dev-frontend)
 dev:
