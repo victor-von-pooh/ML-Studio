@@ -2648,12 +2648,12 @@ def report_view(
     Returns
     ----------
     report: dict[str, Any]
-        headline (差の文), detail (前のモデルと比べられない理由の続き),
-        compared (前のモデルと比べられたか. 1 つ目の問いには比べられないモデル
-        が無いので True), lead (測った行の数の文), inputs (片方のモデルだけが
-        入力に使う列の文. 無ければ None), settings (学習の設定の違いの文. 無けれ
-        ば None), metric (測った項目の名前), better (その向き), rows (表の
-        行), guards (守る線の文), notes (注意), width (幅の決め方の文)
+        測った結果の画面に出す次の値
+
+        - headline, detail, compared: 差の文と, 比べられない理由
+        - lead, inputs, settings: 測った行の数と, 2 つのモデルの違い
+        - metric, better, rows: 測った項目と向きと, 表の行
+        - guards, notes, width: しきい値の文と注意と, 幅の決め方
     """
     metric = reply["measurement"]["metrics"][0]
     report = {
