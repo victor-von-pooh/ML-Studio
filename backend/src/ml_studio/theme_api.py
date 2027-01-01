@@ -734,11 +734,15 @@ def question_view(
     view: dict[str, Any]
         記録の項目 (画面で使わない held_digests は除く) に, 次を足したもの
 
-        - marks, unkeepable, unit: 見直しの印と, データの数え方
+        - marks, unit: 見直しの印と, 評価に使うデータの数え方
+        - unkeepable: 問題が消えていて「このままでよい」とできない理由.
+          できるなら None
         - source, start, compares_with, switched_from: source_view の値
         - next_choices, layers: next_view と layer_starts の値
-        - problem, begun, borrows: problem_view, begun_view, borrows_from の値.
-          borrows は今ある問題が分からなければ False
+        - problem: problem_view の値. 問い, 根拠, 引き継ぐモデル, 借りたモデル,
+          残した中身の problem も同じ値にする
+        - begun, borrows: begun_view と borrows_from の値. borrows は今ある
+          問題が分からなければ False
     """
     view = question.model_dump(mode="json", exclude={"held_digests"})
     view["passed"] = passed_view(theme, question)
@@ -862,10 +866,12 @@ def theme_links(
     links: dict[str, dict[str, Any]]
         問題の識別子から, 次の値への表
 
-        - id, goal, question, order: 問題とテーマと問いの識別子
+        - id, goal: テーマの識別子とテーマ
+        - question, order: 問いの識別子と, 何番目の問いか
         - answered, review, begun, policy, borrows: 答えの状態
         - next: この答えを前提にした問いの question, text, problem. 問題が今ある
-          問いを先にし, その中ではまだ答えていない問いを先にする
+          問いを先にし, その中ではまだ答えていない問いを先にする. 問題が無いか
+          消えていれば problem は None. 問いが無ければ next が None
         - passed, unit: 問題を作ったときに渡したデータの記録と数え方
         - uncarried, uncarried_settings: 前の問題から引き継げなかったもの
     """

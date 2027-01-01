@@ -1007,11 +1007,17 @@ def trials_view(
     view: dict[str, Any]
         方策を動かす画面に出す次の値. state, episodes, copied, single も入れる
 
-        - progress, error, more: 動かし終えた回数と, 止まった理由
+        - progress: 方策ごとの, 動かし終えた回数
+        - error, more: 止まった理由と, 増やして測り直せる回数 (増やせなければ
+          None)
         - headline, count, value, rows, notes: 動かし終えた後の結果.
           動かし終えるまでは空
-        - environment, differs, chosen, confirmed, simple, limits:
-          比べる環境と注意. Trials.read が埋める
+
+        次の値は Trials.read が埋める
+
+        - environment, differs, chosen, confirmed: 比べる環境と, 新しい方策を
+          学習した環境と中身が違うか
+        - simple, limits: でたらめに動く方策も動かすかと, 答えの限界に残す注意
     """
     record = record or {}
     reply = mapping(record.get("result"))

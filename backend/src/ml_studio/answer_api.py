@@ -507,11 +507,17 @@ def answer_parts(
         答えを確定する画面に出す次の値
 
         - draft: answer, verdict, evidence, limits の下書き
-        - verdicts, ground, needs_line: 選べる答えと, それを決めたもの
-        - undecided: 答えを言い切れない理由. 言い切れるときは None
+        - verdicts, ground: 「使ってよいか」で選べる答えと, それを決めたもの
+        - needs_line: 「使ってよい」と答えるのに線が要るか
+        - undecided: 「どうなっているか」のほかの問い方で, 答えを言い切れない
+          理由. 言い切れるときは None
         - keeps: 最後に確定した答えが, 今の結果と線でもそのまま使えるか
-        - cautions, fixed, unfit: 限界の下書きと, そこに入れない注意
-        - improved, worsened: 前のモデルより良くなったか, 悪くなったか
+        - cautions: 限界の下書きのうち, 測った結果か, 測れなかったことについて
+          の注意
+        - fixed: 必ず残す限界の文. 下書きの limits には入れない
+        - unfit: 前の答えの限界のうち, 今は当てはまらない文
+        - improved, worsened: 前のモデルより良くなったか, 悪くなったか.
+          測れていなければどちらも False
     """
     choices, measured = standing.choices, standing.measured
     result = ground.source.result
@@ -1332,16 +1338,34 @@ def add_answer_routes(
         body: dict[str, Any]
             答えを確定する画面に出す値. 次の組に分かれる
 
-            - problem, theme, question: 問題とテーマと問いの識別子
-            - result, models, left_runs, lent, lends: 答えの元にしたモデルと,
-              並べて比べるモデルの数
-            - measures, sided, way, trial, policy, compares, period:
-              この問いの測り方
-            - rows, unmatched, sets_aside: 評価に使う行の取り分け
+            - problem: 問題の id と name
+            - theme, question: 付いているテーマの theme_view の値と, 問いの
+              識別子. 付いていなければどちらも None. 問いの evaluation が None
+              なら, ほかの値は付いていない問題と同じ
+            - result: 答えの元にしたモデルの id, level (判定の色), bundle.
+              無ければ None
+            - models, left_runs: 並べて比べるモデルの数と, 推論していないので
+              並べて選べない学習の数. 並べない問いでは 1 以下と 0
+            - lent: 前の問いで選んだモデルをそのまま測るときの lent_view の値.
+              ほかは None
+            - lends: この問いで選んだモデルを, 次の「使ってよいか」の問いで
+              作り直さずに使える測り方か
+            - measures, sided, way, trial, policy, compares, period: この問い
+              の測り方. measures が True なら答えの下書きと選べる答えは空で,
+              measure_rows が返す
+            - rows, unit, unmatched: 評価に取り分けた行の数, データの数え方,
+              前のモデルと同じ行では比べられない理由. これから取り分けるか
+              取り直すなら rows は None
+            - sets_aside: 次の問いへ進むと評価に使う行を取り分けるか (時間が
+              かかることを画面が先に伝えるため)
             - previous, origin, new_origin, reverted: 前のモデルからの引き継ぎ
             - draft, verdicts, undecided, ground, needs_line, keeps,
               cautions, fixed, unfit, improved, worsened: answer_parts の値
-            - environment, renewed, metrics: そのほかの画面の状態
+            - renewed, metrics: 答えを確定した後に新しい結果が出たかと, 評価が
+              まだ決まっていない問題で選べる測る項目. 決まっていれば metrics は
+              空
+            - environment: 方策の問題で, 学習した環境をテーマに残すことの文.
+              ほかでは None
         """
         ground = await read_ground(problem, chosen)
         attached, source, settings = (
@@ -1589,9 +1613,18 @@ def add_answer_routes(
             測った結果と, answer_parts の値. 足す件数の目安は estimate_items
             で頼む
 
-            - measurement, name, reason: 結果の番号と呼び方と, 測れない理由
-            - report, sides, trials, lineup: 測り方ごとの様子の値
-            - items, growth, added_rows: 後から行を足せるかと, 足した行の数
+            - measurement, name: 測った結果の番号と呼び方. 測れなければどちらも
+              None
+            - reason, separable: 測れない理由と, 評価に使う行を除いたデータに
+              替えて学習し直せば比べられるか
+            - report, sides, trials: 測り方ごとの様子で, それぞれ report_view,
+              sides_view, trials_view の値. その測り方でなければ None
+            - lineup: 同じ問題で作ったモデルを並べて比べた lineup_view の値.
+              モデルが 1 つなら None
+            - items, added_rows: 後から行を足せるかの items_view の値と, 今の
+              評価に入っている, 後から足した行の数
+            - growth: 足す前に知らせることと, 頼む欄の初めの値 (growth_view の
+              値). 足せなければ None
         """
         ground = await read_ground(problem, body.chosen)
         # 開いたときと「もう一度測る」では, 間に合わなかったモデルをもう一度待つ

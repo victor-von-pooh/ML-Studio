@@ -675,12 +675,15 @@ def sides_view(record: Mapping[str, Any], pair: Pair) -> dict[str, Any]:
         見比べる画面に出す次の値
 
         - state: NOT_STARTED か, 推論の段階の making, stopped, answering, counted
-        - path, error, can_add: 見比べる画面の場所と, 止まった理由
+        - path: 推論の段階の中の見比べる画面. まだ無ければ None
+        - error, can_add: 作れずに止まった理由と, 組を足せるか
         - made, answered, total: 作り終えた組, 答えた組, 組の数
-        - rows, alike: 数えた結果と, 出力が同じだった件を外したことの文
+        - rows: 数えた結果の name と count. 数え終えるまで空
+        - alike: 2 つのモデルの出力が同じだった件を外したことの文. 無ければ空
         - headline, gap: 言えることと, 選ばれた割合の差の文. 記録の差は 2 つの
           並びで向きが変わるので, どちらも Sides.read が API の返事から入れる
-        - limits, notice: 見比べ方の限界と, 前の見比べを使えない理由
+        - limits: 見比べ方の限界と, 数え終えていれば確かめていない目標
+        - notice: 前の見比べを使えない理由. 使えるか, 前の見比べが無ければ空
     """
     pairs = dicts(record.get("pairs"))
     result = mapping(record.get("result"))

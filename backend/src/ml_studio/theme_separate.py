@@ -335,10 +335,13 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
     view: dict[str, Any]
         画面に出す次の値. rows, total, others は問いの評価とほかの評価の合計
 
-        - rows, total, others, rest_rows: 除ける行と除いた後の行の数
+        - rows, total: 除ける行の数と, 初めに取り分けた行の数
+        - others, rest_rows: 一緒に除くほかの行の数と, 除いた後の行の数
         - columns, unit: 足した列の名前とデータの数え方
-        - reason: 評価に使う行に値を入れられないか, フォルダから除けない理由
-        - unsure: 良くなったと言い切れない理由と, 次にすること
+        - reason: 評価に使う行に値を入れられない理由か, その行をフォルダから
+          除けない理由
+        - unsure: 良くなったと言い切れない理由か, 評価に使う行が入っているかを
+          確かめられない理由. 問いの記録にまだ書いていない, 除けない理由も足す
         - replaced: 引き継いだ残りの行とも, 除いた後とも違うデータか
     """
     unit = found.unit if found else ROWS
