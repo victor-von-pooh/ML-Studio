@@ -1327,7 +1327,7 @@ def test_looked_current(
 
 def test_looked_guards(answers: Reviewing) -> None:
     """
-    守る線を守れないので比べる相手から外す簡単なやり方も, 広げた幅で決めることを確かめ
+    しきい値を守れないので比べる相手から外す簡単なやり方も, 広げた幅で決めることを確かめ
     る関数
 
     Parameters
@@ -1350,8 +1350,8 @@ def test_looked_guards(answers: Reviewing) -> None:
         notes.append(seen["report"]["rows"][-1]["note"])
         guarded.append(seen["report"]["guards"])
     assert notes == [NO_RIVAL, None]
-    # 新しいモデルの守る線の文にも, 広げた幅を出す
-    words = "守る線（要件を満たした割合 0.62 以上）を守れています。"
+    # 新しいモデルのしきい値の文にも, 広げた幅を出す
+    words = "しきい値（要件を満たした割合 0.62 以上）を守れています。"
     assert guarded == [
         [f"{words}新しいモデルの値は 0.900（{width}）です。"]
         for width in ("0.836〜0.945", "0.807〜0.965")

@@ -131,7 +131,7 @@ export function sharedRanges(
   })
 }
 
-/** 切り口の色の使い方 (位相は, 呼ぶ側の指定に関わらず一周する並び) */
+/** 切り口の色の使い方 (位相は呼ぶ側の指定に関わらず一周する並び) */
 export function viewTone(data: ArrayViewData, tone: ArrayTone = 'values'): ArrayTone {
   return data.part === 'phase' ? 'phase' : tone
 }

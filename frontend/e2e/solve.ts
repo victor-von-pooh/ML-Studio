@@ -94,7 +94,7 @@ export async function solve(
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`))
 
-  // モデルの作成・選定: 雛形か, 前の問題の定義が開いてから入力と出力を作り, 学習のプロジェクトに保存する
+  // モデルの作成・選定: テンプレートか, 前の問題の定義が開いてから入力と出力を作り, 学習のプロジェクトに保存する
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
@@ -122,7 +122,7 @@ export async function solve(
     await expect(rate).toHaveValue('0.002')
     const entries = page.getByRole('list', { name: '前の問題から入れた設定' })
     await expect(entries.getByRole('listitem')).toHaveCount(2)
-    await expect(entries).toContainText(/エポック数.*: 1（雛形は \d+）/)
+    await expect(entries).toContainText(/エポック数.*: 1（テンプレートは \d+）/)
   } else {
     for (const [field, value] of [
       [epochs, '1'],
@@ -173,7 +173,7 @@ export async function solveShapes(
     project.getByText(
       again
         ? /^前の問題「.+」で選んだモデルの定義を開きました。/
-        : /役割に合う雛形 cnn_classifier を開きました/,
+        : /役割に合うテンプレート cnn_classifier を開きました/,
     ),
   ).toBeVisible(STAGE_SHOWN)
   await project.getByRole('button', { name: '入力と出力を作る' }).click()

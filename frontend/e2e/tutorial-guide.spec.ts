@@ -353,7 +353,7 @@ test('アプリが入れている途中で画面を触ると止まり, 続きを
   expect(after.filter((text) => earlier.includes(text))).toEqual([])
   const later = ['issue.kpi.unit', 'action.what', 'action.who', 'action.when']
   expect(await answers(later)).toEqual(expected(later))
-  // 続けた区切りの答え (3 の節の要因と打ち手) も入っている
+  // 続けた区切りの答え (3 の節の要因と施策) も入っている
   const [decomposition] = await answers(['decomposition'])
   expect(sameAnswer(decomposition, expected(['decomposition'])[0])).toBe(true)
   await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)

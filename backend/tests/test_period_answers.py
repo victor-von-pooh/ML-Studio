@@ -240,7 +240,7 @@ class Forecasting(Starting):
         line: Optional[float] = None
             使ってよい線
         guards: Sequence[dict[str, Any]] = ()
-            守る線
+            しきい値
         **extra: Any
             上書きする項目
 
@@ -675,7 +675,7 @@ def test_unread_rival(answers: Forecasting, rival: str) -> None:
 @pytest.mark.parametrize(
     ("ahead", "shown"),
     [
-        # モデルより良いのに守る線を守れないやり方は, 代わりに使えないので比べない
+        # モデルより良いのにしきい値を守れないやり方は, 代わりに使えないので比べない
         (["median"], "simple"),
         (["simple"], "median"),
         (["simple", "mean", "median"], None),
@@ -685,7 +685,7 @@ def test_guarded_rival(
     answers: Forecasting, ahead: list[str], shown: Optional[str]
 ) -> None:
     """
-    守る線をはっきり守れない簡単なやり方は, 期間で測るときも比べる相手から外すこと
+    しきい値をはっきり守れない簡単なやり方は, 期間で測るときも比べる相手から外すこと
     を確かめる関数
 
     Parameters
@@ -693,7 +693,7 @@ def test_guarded_rival(
     answers: Forecasting
         利用者
     ahead: list[str]
-        測る項目ではモデルより良いが, 守る線を守れないやり方
+        測る項目ではモデルより良いが, しきい値を守れないやり方
     shown: Optional[str]
         表に出るはずのやり方. 全て外れれば None
 

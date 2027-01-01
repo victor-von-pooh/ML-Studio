@@ -2,15 +2,15 @@ import { expect, test } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
-// 既製の CTC のモデル (wav2vec2 など) を微調整して文字起こしをする課題を, 5 つの段階で画面から通す.
+// 学習済みの CTC のモデル (wav2vec2 など) を微調整して文字起こしをする課題を, 5 つの段階で画面から通す.
 // journey-speech.spec.ts と同じ音声のフォルダ speech と同じ段階の進め方 (text-output.ts の runTextJourney)
-// で, 既製のモデルだけを替える. ML-EDA はモデルの設定の architectures から戻し方を ctc に決めるので,
+// で, 学習済みのモデルだけを替える. ML-EDA はモデルの設定の architectures から戻し方を ctc に決めるので,
 // 正解の番号の並びには始まりと終わりの番号が付かず, 文の番号の後ろを空白を兼ねる詰め物で埋める.
-// 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Wav2Vec2ForCTC (1 文字 1 語の tokenizer を
+// 学習済みのモデルは e2e/serve.sh が手元のキャッシュに置く小さな Wav2Vec2ForCTC (1 文字 1 語の tokenizer を
 // 持つ. ネットワークに出ない). 波形をそのまま受けるモデルなので, 特徴の抽出に長さをそろえる秒数を書く
 
 const JOURNEY: TextJourney = {
-  name: '音の高さの書き起こし (CTC の既製の重み)',
+  name: '音の高さの書き起こし (CTC の学習済みの重み)',
   folder: 'speech',
   rows: 24,
   targetColumn: 'text',
@@ -18,7 +18,7 @@ const JOURNEY: TextJourney = {
   model: 'ml-studio-e2e/tiny-wav2vec2-ctc',
   // 問題の設定の段階はまだモデルを知らないので, 下書きは Whisper のまま
   draftModel: 'openai/whisper-tiny',
-  // 16 kHz にそろえる, 1 チャンネルにする, 既製のモデルの特徴の抽出
+  // 16 kHz にそろえる, 1 チャンネルにする, 学習済みのモデルの特徴の抽出
   itemOp: 'pretrained_feature_extractor',
   itemCount: 3,
   // speech の音声は 0.6 秒から 1 秒. 3 秒にそろえ, 出力の刻み (16 kHz の 3 秒で 149) を正解の並びの長さ
@@ -40,7 +40,7 @@ const JOURNEY: TextJourney = {
   },
 }
 
-test('既製の CTC のモデルを微調整して文字起こしを 5 つの段階で通す', async ({ page }) => {
+test('学習済みの CTC のモデルを微調整して文字起こしを 5 つの段階で通す', async ({ page }) => {
   // 小さなモデルは transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(

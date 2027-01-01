@@ -407,7 +407,7 @@ def test_read_and_answer(answers: Reading) -> None:
     assert seen["fixed"] == [
         ONE_PERSON,
         "見比べた組が 28 組と少ないので、差があっても分からないことがあります。",
-        f"{ALIKE}選ばれた割合は、違った件だけでのものです。",
+        f"{ALIKE}選ばれた割合は違った件だけでのものです。",
         UNCHECKED,
         GOAL,
         LINE,
@@ -796,7 +796,7 @@ def test_old_limits_are_dropped(answers: Reading) -> None:
     answers.read(20, 4)
     old = [
         "見比べた組が 12 組と少ないので、差があっても分からないことがあります。",
-        "3 件は、文を作れなかったモデルがあるので、見比べる組から外しました。",
+        "文を作れなかったモデルがあるので、3 件を見比べる組から外しました。",
         LINE.replace("0.7", "0.4"),
         NOT_MADE,
     ]

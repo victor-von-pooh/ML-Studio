@@ -810,7 +810,7 @@ def test_other_steps(unit: str) -> None:
     guard = WIDE_GUARD.format(name="recall")
     missing = [guard, worded(MORE_ROWS, unit), SET_MARGIN, NO_LINE]
     assert other_steps({"missing": missing}, unit) == (
-        "守る線 (recall) を守れているかを言い切れません。"
+        "しきい値 (recall) を守れているかを言い切れません。"
         f"{SET_MARGIN}{NO_LINE}"
     )
     assert other_steps({}, unit) == ""

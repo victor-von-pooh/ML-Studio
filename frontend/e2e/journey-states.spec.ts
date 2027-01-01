@@ -46,13 +46,13 @@ test('推論パッケージを登録しただけでは, 推論の段階を済み
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
 
-  // 3. モデルの作成・選定: 雛形が開いてから入力と出力を作り, 学習のプロジェクトに保存する
+  // 3. モデルの作成・選定: テンプレートが開いてから入力と出力を作り, 学習のプロジェクトに保存する
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByText(/役割に合う雛形 mlp を開きました/)).toBeVisible({
+  await expect(project.getByText(/役割に合うテンプレート mlp を開きました/)).toBeVisible({
     timeout: 20_000,
   })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()

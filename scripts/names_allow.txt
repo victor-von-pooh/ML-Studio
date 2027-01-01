@@ -25,16 +25,16 @@ ML-Fathom/ML-Quest/src/ml_quest/contract.py: チャンネル数: ML-Quest は ML
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 表の 1 行: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が ENTRY_KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 長さの統一: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
-ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
-ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの画像の前処理: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
-ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの tokenizer でトークン化: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 学習済みのモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 学習済みのモデルの画像の前処理: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 学習済みのモデルの tokenizer でトークン化: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/base_model.py: リサンプリング: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 画像のリサイズ: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
-ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの名前: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 学習済みのモデルの名前: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 標本化の周波数: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/base_model.py: モデルのリビジョン: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの統一: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
-ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 既製のモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 学習済みのモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの秒数: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 多視点の撮影: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 観測の要素の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
@@ -63,8 +63,8 @@ ML-Provide/ML-Inference/src/ml_inference/decision.py: 今のやり方: ML-Infere
 ML-Provide/frontend/src/lib/headings.ts: 今のやり方: 予測の表の今のやり方の値の列の見出し. 画面は ML-Quest を import できず, ML-Provide の API もこの名前をまだ渡していない. ML-Studio の backend/tests/test_names_allow.py が ML-Quest の verdict.KIND_NAMES の current と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 条件の次元: ML-Quest は ML-ModelControl に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-ModelControl の templates.ARG_NAMES の condition と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/compose_public.py: RGB への変換: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の STEP_NAMES の rgb と同じことを確かめる
-ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
-ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
+ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 学習済みのモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
+ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 学習済みのモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: ベクトル: 1 件あたりの出力の形 vector の名前で, ML-Inference の FORM_NAMES と同じ物を指す. ML-CreateArchitecture の本体は ML-Inference に依存できない. ML-Studio の test_names_allow が同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: クラス数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-EDA/src/ml_eda/segments.py: 検証用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py の test_eda_unseen_labels_split_names が ML-Inference の names.SPLIT_NAMES の valid と同じことを確かめる
@@ -124,7 +124,7 @@ ML-Fathom/frontend/src/features/source/DemandFields.tsx: 日付の列: 需要の
 ML-Pathfinder/frontend/src/features/problems/HandoffCard.tsx: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Provide/frontend/src/features/bundles/BundlePage.tsx: 日付の列: 推論パッケージの説明の日付の列の行の名前で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Provide/frontend/src/lib/compare.ts: まとめる列: 結果の決まりの group_by の行の名前で, 同じ日の行をまとめる手順の引数ではない
-ML-Fathom/frontend/src/lib/targetSteps.ts: チャンネル数: 書き出したデータセットの正解の音声のチャンネル数の行の名前で, 雛形の引数 channels ではない (ML-Fathom は ML-ModelControl を持たない)
+ML-Fathom/frontend/src/lib/targetSteps.ts: チャンネル数: 書き出したデータセットの正解の音声のチャンネル数の行の名前で, テンプレートの引数 channels ではない (ML-Fathom は ML-ModelControl を持たない)
 ML-Provide/ML-Inference/src/ml_inference/arrayinput.py: 正解の配列: 渡したデータに入っている正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 正解の配列: 予測と比べる正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Provide/ML-Inference/src/ml_inference/uneven.py: 入力の配列: 渡したデータの入力の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
@@ -132,7 +132,7 @@ ML-Provide/frontend/src/lib/arrays.ts: 正解の配列: 予測と比べる正解
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 音声のフォルダ: 推論に渡すデータの呼び方で, 学習のデータの読み込みの名前ではない
 ML-Provide/ML-Inference/src/ml_inference/arrays.py: チャンネルの数: 数値の配列のチャンネルの軸の長さの呼び方で, 音声の手順の引数ではない
 ML-Fathom/ML-Quest/src/ml_quest/item_fit.py: チャンネルの数: 件ごとに形の違う音声のことを伝える文の中の言葉で, 手順の引数の名前ではない
-ML-Fathom/ML-Quest/src/ml_quest/item_fit.py: 点の数: 件ごとに点の数の違う点群のことを伝える文の中の言葉で, 手順や雛形の引数の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/item_fit.py: 点の数: 件ごとに点の数の違う点群のことを伝える文の中の言葉で, 手順やテンプレートの引数の名前ではない
 frontend/src/HeldRows.tsx: 次にすること: 学習の前に評価用の行を除くことを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/SidesCard.tsx: 次にすること: 見比べ終えたら答えを決める画面へ戻ることを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Home.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
@@ -146,19 +146,20 @@ backend/src/ml_studio/theme_api.py: 評価の名前: テーマに置く評価 (�
 frontend/src/ThemePage.tsx: 評価の名前: テーマに置く評価 (何をどう測るか) に付ける名前で, エラーで作れなかった学習の評価の表の列 (name) の名前ではない
 ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 入力の配列: 読み込んだデータの入力の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 正解の配列: 読み込んだデータの正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
-ML-Fathom/ML-Quest/src/ml_quest/materials.py: 文の列: 学習のコードの説明に書く, 1 件に足した材料の呼び方で, 読み込みの設定の欄の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/materials.py: 文の列: 学習のコードの説明に書く, 1 件に足した入力データの呼び方で, 読み込みの設定の欄の名前ではない
 ML-CreateArchitecture/ML-ModelControl/src/ml_modelcontrol/defaults.py: 時系列: モデルが受け取る 1 件の形の種類の呼び方で, データの種類の名前ではない
 ML-CreateArchitecture/ML-ModelControl/src/ml_modelcontrol/formula/check.py: モデル: 式の定義の欄 (models) の呼び方で, 評価の表の列の名前ではない
 ML-Dashboard/ML-Found/src/ml_found/search/formulas.py: 列の名前: 式を探す部品の設定の呼び方で, 読み込みの設定の欄の名前ではない
 ML-Fathom/ML-EDA/src/ml_eda/filepairs.py: クラス: フォルダの名前をクラスにする分け方の呼び方で, 出力の種類や表の列の名前ではない
 ML-Fathom/frontend/src/features/source/LoaderOptions.tsx: クラス: フォルダの名前をクラスにする分け方の呼び方で, 出力の種類や表の列の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_rows.py: 時刻の列: 式の書き方の見本に入れる, 使う人の列の呼び方で, 手順の引数の名前ではない
-ML-Dashboard/ML-Found/src/ml_found/compose/searcher.py: 点の数: 式の課題で式を計算する点の数の設定の呼び方で, 手順や雛形の引数ではない
+ML-Dashboard/ML-Found/src/ml_found/compose/searcher.py: 点の数: 式の課題で式を計算する点の数の設定の呼び方で, 手順やテンプレートの引数ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_guide.py: 正解の配列: 式で使う値の説明で, データに入っている正解の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/content_shapes.py: 入力の配列: 長さをそろえた列の説明で, データに入っている入力の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/content_shapes.py: 正解の配列: 長さをそろえた列の説明で, データに入っている正解の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 時系列: モデルが受け取る 1 件の形の種類を式の行に書く言葉で, データの種類の名前ではない
-ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 既製のモデル: 式の行の頭に書く言葉で, 推論パッケージの種類の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 学習済みのモデル: 式の行の頭に書く言葉で, 推論パッケージの種類の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/form.py: 学習済みのモデル: 問題の設定で選ぶデータの種類のラベルで, 推論パッケージの種類の名前ではない
 ML-Fathom/ML-EDA/src/ml_eda/recipe.py: 学習用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
 ML-Fathom/ML-EDA/src/ml_eda/recipe.py: 検証用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
 ML-Fathom/ML-EDA/src/ml_eda/recipe.py: テスト用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
@@ -166,7 +167,7 @@ ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: グループ: グループの列が無�
 ML-Fathom/ML-EDA/src/ml_eda/hdf5files.py: グループ: HDF5 のファイルの中で, 配列を入れる所の呼び方で, 出力の形や評価の表の列の名前ではない
 ML-Fathom/backend/src/ml_fathom/problems.py: 削除する: 欠けた値のある行を消す手順を勧める文の中の語で, 正解の欠けた行の扱いの名前ではない
 ML-Dashboard/ML-Found/src/ml_found/compose/definition.py: モデル: 式の課題で学習するモデルを指すエラーの文の中の語で, モデルが実際に書いた文の表の列 (model) の名前ではない
-ML-CreateArchitecture/frontend/src/features/editor/PretrainedLicense.tsx: モデル: 既製のモデルの名前を出す行の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
+ML-CreateArchitecture/frontend/src/features/editor/PretrainedLicense.tsx: モデル: 学習済みのモデルの名前を出す行の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
 ML-Dashboard/frontend/src/features/run/PolicyTab.tsx: モデル: 方策のモデルのクラスを出す行の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
 ML-Dashboard/frontend/src/features/run/RunDetailPage.tsx: モデル: タブの題で, モデルが実際に書いた文の表の列 (model) の名前ではない
 ML-Provide/frontend/src/features/results/ClusterCards.tsx: モデル: モデルの値の列の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
@@ -176,7 +177,7 @@ frontend/src/stages.ts: モデル: 段階の短い名前で, モデルが実際�
 ML-Provide/frontend/src/features/bundles/AskCard.tsx: 文の列: 渡した表のどの列をモデルに渡すかを選ぶ欄の見出しで, 読み込みの設定の欄の名前ではない
 ML-Provide/frontend/src/features/results/WrittenTextsCard.tsx: 正解の文: 渡した表に入っていた正解の文の見出しで, ML-Quest の文の例の表の列 (target) の名前ではない
 ML-Provide/frontend/src/lib/writtenTexts.ts: モデル: 会話の中で誰の発言かを出す言葉で, モデルが実際に書いた文の表の列 (model) の名前ではない
-ML-Fathom/ML-Quest/src/ml_quest/folder_pairs.py: 文の列: 式で使う材料の種類の呼び方で, 読み込みの設定の欄の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/folder_pairs.py: 文の列: 式で使う入力データの種類の呼び方で, 読み込みの設定の欄の名前ではない
 ML-Provide/ML-Inference/src/ml_inference/formula_files.py: チャンネルの数: 渡したファイルの形が合わない理由に書く言葉で, 音声の手順の引数ではない
 ML-Fathom/frontend/src/lib/profileFacts.ts: グラフ: グラフのデータの 3 つの表 (頂点, 辺, グラフ) のどれの列や数かを言う言葉で, データの種類や 1 件の数え方の名前ではない
 ML-Provide/frontend/src/features/results/GraphPicturesCard.tsx: グラフ: 答えの値が 3 つの表 (頂点, 辺, グラフ) のどれに並ぶかと, 図に出す 1 枚を選ぶ欄の見出しで, データの種類や 1 件の数え方の名前ではない

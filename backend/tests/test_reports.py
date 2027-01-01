@@ -432,7 +432,7 @@ def test_rivals() -> None:
 )
 def test_guards(low: float, high: float, words: str) -> None:
     """
-    守る線を守れているかの文を確かめる関数
+    しきい値を守れているかの文を確かめる関数
 
     Parameters
     ----------
@@ -452,13 +452,13 @@ def test_guards(low: float, high: float, words: str) -> None:
     width = {"value": 0.71, "low": low, "high": high}
     measurement["metrics"].append({**guard, **width})
     (text,) = report_view(reply_of(measurement=measurement), 360)["guards"]
-    assert text.startswith("守る線（recall 0.6 以上）") and words in text
+    assert text.startswith("しきい値（recall 0.6 以上）") and words in text
 
-    # 値を求められない守る線は, 理由を出す
+    # 値を求められないしきい値は, 理由を出す
     lost = {"value": None, "low": None, "high": None, "reason": "当たり無し。"}
     measurement["metrics"][1].update(lost)
     (text,) = report_view(reply_of(measurement=measurement), 360)["guards"]
-    assert text == "守る線（recall 0.6 以上）を確かめられません。当たり無し。"
+    assert text == "しきい値（recall 0.6 以上）を確かめられません。当たり無し。"
 
 
 @pytest.mark.parametrize(
@@ -469,13 +469,13 @@ def test_broken_guard_is_not_improved(
     low: float, high: float, improved: bool
 ) -> None:
     """
-    前のモデルよりはっきり良くても, 守る線を割った新しいモデルは, 次の問いに引き継ぐ
+    前のモデルよりはっきり良くても, しきい値を割った新しいモデルは, 次の問いに引き継ぐ
     ほうに選ばないことを確かめる関数
 
     Parameters
     ----------
     low: float
-        守る線の指標の, 幅の下の端
+        しきい値の指標の, 幅の下の端
     high: float
         幅の上の端
     improved: bool
@@ -672,7 +672,7 @@ def test_careful_reply() -> None:
         "reasons": [REACHED, SIMPLE_UNCHECKED],
     }
     bad = {**good, "level": "bad", "label": "使えない", "reasons": ["訳。"]}
-    # 守る線を守れているかがはっきりしないとき
+    # しきい値を守れているかがはっきりしないとき
     unsure = {**alone, "level": "unknown", "label": "まだ分からない"}
 
     def careful(*reasons: str) -> dict[str, Any]:
@@ -761,7 +761,7 @@ def test_careful_reply() -> None:
         ([MAE], {"level": "unknown"}, False),
         ([MAE], {"answer": "first"}, False),
         ([MAE], None, False),
-        # 答えを決めた項目のほかは, 守る線の項目だけを見る
+        # 答えを決めた項目のほかは, しきい値の項目だけを見る
         ([ACCURACY, MAE], {"level": "good"}, False),
         ([ACCURACY, {**MAE, "guard": True}], {"level": "good"}, True),
         ([ACCURACY, {**RECALL, "guard": True}], {"level": "good"}, False),
@@ -802,7 +802,7 @@ def test_rare_errors(
 def test_restored_answer() -> None:
     """
     比べる相手を替えて「使ってよい」に戻すときも, 推論の段階が「使ってよい」のと
-    きに見る確かめ (外した行と, 守る線の件の数) を通すことを確かめる関数
+    きに見る確かめ (外した行と, しきい値の件の数) を通すことを確かめる関数
 
     Parameters
     ----------
@@ -937,7 +937,7 @@ def test_restored_answer() -> None:
     assert found["level"] == "unclear" and found["label"] == "条件付き"
     assert found["reasons"] == [REACHED, SHARED_DOUBT]
 
-    # 残った行で良くなった分だけ, 線と守る線を厳しくして見直す
+    # 残った行で良くなった分だけ, 線としきい値を厳しくして見直す
     def moved(first: float, second: float) -> list[dict[str, float]]:
         return [{"eased": first}, {"eased": second}]
 
@@ -992,7 +992,7 @@ def test_restored_answer() -> None:
                 words.format("5", "行", LEARN_WITHOUT),
                 near if own is not None else near_current,
             ]
-        # 守る線を守れているかがはっきりしなければ, その理由だけを出す
+        # しきい値を守れているかがはっきりしなければ, その理由だけを出す
         unknown = {**alone, "level": "unknown", "reasons": [first, last]}
         found = careful_reply({**reply, **seen, "answer": unknown}, own)
         assert found["answer"]["reasons"] == [first, last + SIMPLE_NEXT[last]]

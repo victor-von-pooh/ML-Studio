@@ -189,7 +189,7 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
     ).toEqual([
       '測る項目が「誤差」から「売り切れの数」に変わりました。',
       '評価のデータが変わりました。',
-      '守る線が変わりました。',
+      'しきい値が変わりました。',
     ])
     const metric = (name: string, better: 'lower' | 'higher') =>
       evaluationOf({ metric: { name, better } })

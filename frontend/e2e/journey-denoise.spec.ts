@@ -28,7 +28,7 @@ import { expectTruthPoint, findFiles, HOME, topBlock, verdictLevel, wordOf } fro
 // 学習する作り方で 5 つの段階で画面から通す. journey.spec.ts と同じ決まりで, 段階の間で値やファイルを
 // 手で写さない. 音声は e2e/serve.sh が作る noisy (1 秒の 8 kHz の正弦波に白色雑音を足した音声をフォルダの
 // 直下に置き, 雑音の無い正解の音声を clean/ に置いて, 正解の表 metadata.csv の clean の列で指したもの.
-// 学習に入れるデータと推論で選ぶデータを兼ねる). 既製のモデルを使わないので, transformers が無い環境でも
+// 学習に入れるデータと推論で選ぶデータを兼ねる). 学習済みのモデルを使わないので, transformers が無い環境でも
 // 飛ばさない
 
 /** 作る問題の名前 */
@@ -218,14 +218,14 @@ test('一から学習して音声の雑音を除く課題を 5 つの段階で�
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 3. モデルの作成・選定: 役割に合う雛形 (間を空けた 1 次元の畳み込みで差分を推定して入力に足す) が開き,
+  // 3. モデルの作成・選定: 役割に合うテンプレート (間を空けた 1 次元の畳み込みで差分を推定して入力に足す) が開き,
   // 入力と出力を作ると, 入力の形がデータセットの 1 件の形 (1 チャンネル, 1 秒の 16 kHz) になる
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByText(/役割に合う雛形 denoise_audio を開きました/)).toBeVisible({
+  await expect(project.getByText(/役割に合うテンプレート denoise_audio を開きました/)).toBeVisible({
     timeout: 20_000,
   })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()

@@ -173,7 +173,7 @@ async function openAnswer(page: Page) {
   await expect(page).toHaveURL(/\/themes\/next\?project=/, { timeout: 30_000 })
 }
 
-/** 書き出した学習のコードが, 材料を 2 つ以上読むか */
+/** 書き出した学習のコードが, 入力データを 2 つ以上読むか */
 function readsMaterials(name: string): boolean {
   const code = path.join(defaultProjectDir(name), 'train.py')
   return existsSync(code) && readFileSync(code, 'utf8').includes('INPUT_PLACES')
@@ -315,23 +315,25 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await expect(page).toHaveURL(/\/data\/sources\/[^/]+/, { timeout: 60_000 })
   expect(readsMaterials(names.pitch)).toBe(false)
 
-  // 6. 声の高さの列を, 音声の横の材料として足す. 前に書き出した学習のコードは足した材料を使わないと知らせる
+  // 6. 声の高さの列を, 音声の横の入力データとして足す. 前に書き出した学習のコードは足した入力データを使わないと知らせる
   await openFold(page, /^調整する/)
-  const materials = page.getByRole('region', { name: '書き出す材料' })
+  const materials = page.getByRole('region', { name: '書き出す入力データ' })
   await materials.getByRole('checkbox', { name: /^声の高さ/ }).check()
-  await materials.getByRole('textbox', { name: '数と種類の列をまとめた材料の名前' }).fill('pitch')
+  await materials
+    .getByRole('textbox', { name: '数と種類の列をまとめた入力データの名前' })
+    .fill('pitch')
   await expect(main).toContainText(
     '「問題の設定に反映する」を押してから、学習のコードを書き出し直して',
   )
   await page.getByRole('button', { name: '問題の設定に反映する' }).click()
   await expect(main).toContainText(
-    'このまま学習すると、足した材料は使われません。問題の設定の段階で「書き出し直す」を押し、',
+    'このまま学習すると、足した入力データは使われません。問題の設定の段階で「書き出し直す」を押し、',
     STAGE_SHOWN,
   )
 
-  // 7. 案内のとおり, 問題の設定の段階で学習のコードを書き出し直す. 材料が変わったことが理由だと分かる
+  // 7. 案内のとおり, 問題の設定の段階で学習のコードを書き出し直す. 入力データが変わったことが理由だと分かる
   await main.getByRole('button', { name: '問題の設定の段階へ' }).first().click()
-  await expect(main).toContainText('一緒に使う材料を足したか外しました。', STAGE_SHOWN)
+  await expect(main).toContainText('一緒に使う入力データを足したか外しました。', STAGE_SHOWN)
   await main.getByRole('button', { name: '書き出し直す', exact: true }).first().click()
   const writing = page.getByRole('dialog')
   await writing.getByRole('checkbox', { name: /上書きする/ }).check()

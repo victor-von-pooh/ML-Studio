@@ -2,7 +2,7 @@
 E2E テストの翻訳と画像の説明文で使う, 小さな文を出すモデルを手元のキャッシュに
 置くスクリプト
 
-既製のモデルを微調整して文を出す通しを, ネットワークに出ずに流すため. 翻訳は
+学習済みのモデルを微調整して文を出す通しを, ネットワークに出ずに流すため. 翻訳は
 勧める同梱の例 pretrained_text_to_text (Helsinki-NLP/opus-mt-ja-en) と同じ
 Marian, 画像の説明文は pretrained_image_to_text
 (nlpconnect/vit-gpt2-image-captioning) と同じ ViT と GPT-2 の組で, どちらも

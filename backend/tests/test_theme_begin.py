@@ -1175,7 +1175,7 @@ def test_layer_is_used(answers: Beginning) -> None:
     assert told() == (False, False, unused)
     assert unused == (
         "今の作り方「一から学習」では使いません。使うには、問題の設定の「どう作ります"
-        "か (作り方)」で、「既製の特徴の上に頭だけ学習」「一部を微調整」「全体を微調整」"
+        "か (作り方)」で、「学習済みの特徴の上に頭だけ学習」「一部を微調整」「全体を微調整」"
         "のどれかを選んでください。"
     )
     answers.methods[problem] = "head"
@@ -1287,7 +1287,7 @@ def test_read_use() -> None:
     None
     """
     idle = {"text": "モデルの層", "example": None, "drafted": False}
-    used = {**idle, "example": "雛形", "drafted": True}
+    used = {**idle, "example": "テンプレート", "drafted": True}
     whole: dict[str, Any] = {"base": None, "findings": [], "questions": []}
     assert read_use(whole) == (None, False, None)
     parts = [{"base": idle}, {"base": used}]

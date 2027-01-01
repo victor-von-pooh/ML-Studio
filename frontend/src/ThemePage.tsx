@@ -1094,14 +1094,14 @@ function EvaluationEdit({
         )}
       </Field>
       <fieldset className="flex min-w-0 flex-col items-start gap-2">
-        <legend className="mb-1 text-[15px] font-bold text-ink">守る線</legend>
+        <legend className="mb-1 text-[15px] font-bold text-ink">しきい値</legend>
         <p className="text-[13px] text-ink-2">
           測る項目のほかに、越えてはいけない線があれば書いてください。
         </p>
         {form.guards.map((item, index) => (
           <div key={index} className="flex max-w-full flex-wrap items-center gap-2 text-[15px]">
             <TextInput
-              aria-label={`守る線 ${index + 1} の項目`}
+              aria-label={`しきい値 ${index + 1} の項目`}
               required
               value={item.name}
               onChange={(event) => changeGuard(index, { name: event.target.value })}
@@ -1109,7 +1109,7 @@ function EvaluationEdit({
             />
             <span>が</span>
             <TextInput
-              aria-label={`守る線 ${index + 1} の値`}
+              aria-label={`しきい値 ${index + 1} の値`}
               required
               inputMode="decimal"
               value={item.line}
@@ -1117,7 +1117,7 @@ function EvaluationEdit({
               className="w-24"
             />
             <Select
-              aria-label={`守る線 ${index + 1} の向き`}
+              aria-label={`しきい値 ${index + 1} の向き`}
               value={item.better}
               options={[
                 ['higher', '以上'],
@@ -1127,7 +1127,7 @@ function EvaluationEdit({
             />
             <button
               type="button"
-              aria-label={`守る線 ${index + 1} を消す`}
+              aria-label={`しきい値 ${index + 1} を消す`}
               title="消す"
               onClick={() =>
                 change(
@@ -1141,7 +1141,7 @@ function EvaluationEdit({
             </button>
           </div>
         ))}
-        {badGuard && <FieldError>守る線の値は数で書いてください。</FieldError>}
+        {badGuard && <FieldError>しきい値の値は数で書いてください。</FieldError>}
         <button
           type="button"
           onClick={() =>
@@ -1150,7 +1150,7 @@ function EvaluationEdit({
           className={SECONDARY}
         >
           <Plus size={16} aria-hidden />
-          守る線を足す
+          しきい値を足す
         </button>
       </fieldset>
       <ReviewNotice theme={theme} questions={affected} />
@@ -1224,7 +1224,7 @@ function EvaluationView({
           </Row>
         )}
         {evaluation.guards.length > 0 && (
-          <Row label="守る線">
+          <Row label="しきい値">
             {evaluation.guards
               .map(
                 (item) =>

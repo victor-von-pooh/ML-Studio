@@ -424,7 +424,7 @@ class Trying(Answers):
             2 つ目の問題の識別子
         """
         done = self.answer(
-            question={"text": "どんな動き方になるか", "kind": "describe"},
+            question={"text": "どんな方策になるか", "kind": "describe"},
             conclusion={
                 **CONCLUSION,
                 "verdict": None,
@@ -1577,7 +1577,7 @@ def test_other_after_policy(answers: Trying) -> None:
     None
     """
     done = answers.answer(
-        question={"text": "どんな動き方になるか", "kind": "describe"},
+        question={"text": "どんな方策になるか", "kind": "describe"},
         conclusion={
             **CONCLUSION,
             "verdict": None,
@@ -1821,7 +1821,7 @@ def test_first_line(answers: Trying) -> None:
     assert "成功したのは 94 回でした。" in told["draft"]["answer"]
     assert any("シミュレータ" in limit for limit in told["fixed"])
     done = answers.answer(
-        question={"text": "どんな動き方になるか", "kind": "describe"},
+        question={"text": "どんな方策になるか", "kind": "describe"},
         conclusion={
             **CONCLUSION,
             "verdict": None,
