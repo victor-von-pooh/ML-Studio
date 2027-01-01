@@ -458,7 +458,9 @@ def test_guards(low: float, high: float, words: str) -> None:
     lost = {"value": None, "low": None, "high": None, "reason": "当たり無し。"}
     measurement["metrics"][1].update(lost)
     (text,) = report_view(reply_of(measurement=measurement), 360)["guards"]
-    assert text == "しきい値（recall 0.6 以上）を確かめられません。当たり無し。"
+    assert (
+        text == "しきい値（recall 0.6 以上）を確かめられません。当たり無し。"
+    )
 
 
 @pytest.mark.parametrize(
