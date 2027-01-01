@@ -732,13 +732,17 @@ def question_view(
     Returns
     ----------
     view: dict[str, Any]
-        記録の項目 (画面で使わない held_digests は除く) に marks (見直しの印),
-        unkeepable (問題が消えていて「このままでよい」とできない理由. できるなら
-        None), unit (評価に使うデータの数え方), source, start, compares_with,
-        switched_from (source_view の値), next_choices (next_view の値), layers
-        (layer_starts の値) を足したもの. problem は問いも根拠も引き継ぐモデルも借
-        りたモデルも残した中身も problem_view の値, begun は begun_view の値, borrows は
-        borrows_from の値 (今ある問題が分からなければ False)
+        記録の項目 (画面で使わない held_digests は除く) に, 次を足したもの
+
+        - marks, unit: 見直しの印と, 評価に使うデータの数え方
+        - unkeepable: 問題が消えていて「このままでよい」とできない理由.
+          できるなら None
+        - source, start, compares_with, switched_from: source_view の値
+        - next_choices, layers: next_view と layer_starts の値
+        - problem: problem_view の値. 問い, 根拠, 引き継ぐモデル, 借りたモデル,
+          残した中身の problem も同じ値にする
+        - begun, borrows: begun_view と borrows_from の値. borrows は今ある
+          問題が分からなければ False
     """
     view = question.model_dump(mode="json", exclude={"held_digests"})
     view["passed"] = passed_view(theme, question)
@@ -860,17 +864,16 @@ def theme_links(
     Returns
     ----------
     links: dict[str, dict[str, Any]]
-        問題の識別子から, id と goal (テーマ), question (問いの識別子), order
-        (何番目の問いか), answered (答えを確定したか), review (見直しが必要
-        か), next (この答えを前提にした問いの question, text, problem. 問題が
-        今ある問いを先にし, その中ではまだ答えていない問いを先にする. 問題が
-        無いか消えていれば problem は None. 問いが無ければ None), passed
-        (問題を作ったときに渡したデータの記録. 無ければ None), unit (そのデータ
-        の数え方), uncarried (前の問題で選んだモデルの定義を引き継げなかったか),
-        uncarried_settings (段階が答えずに, そのモデルの学習の設定を渡せなかった
-        か), begun (begun_view の値), policy (推論の結果でなく, 学習した方策から答え
-        る問いか), borrows (この問題に推論の結果が無い間, 前の問いで選んだモデルで答え
-        られるか) への表
+        問題の識別子から, 次の値への表
+
+        - id, goal: テーマの識別子とテーマ
+        - question, order: 問いの識別子と, 何番目の問いか
+        - answered, review, begun, policy, borrows: 答えの状態
+        - next: この答えを前提にした問いの question, text, problem. 問題が今ある
+          問いを先にし, その中ではまだ答えていない問いを先にする. 問題が無いか
+          消えていれば problem は None. 問いが無ければ next が None
+        - passed, unit: 問題を作ったときに渡したデータの記録と数え方
+        - uncarried, uncarried_settings: 前の問題から引き継げなかったもの
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
