@@ -1350,9 +1350,11 @@ def add_answer_routes(
               ほかは None
             - lends: この問いで選んだモデルを, 次の「使ってよいか」の問いで
               作り直さずに使える測り方か
-            - measures, sided, way, trial, policy, compares, period: この問い
-              の測り方. measures が True なら答えの下書きと選べる答えは空で,
+            - measures, sided, trial, policy, compares, period: この問いの
+              測り方. measures が True なら答えの下書きと選べる答えは空で,
               measure_rows が返す
+            - way: 前のモデルと比べる方法の選択肢 (way_view の値). 前の問いから
+              借りたモデルでは None
             - rows, unit, unmatched: 評価に取り分けた行の数, データの数え方,
               前のモデルと同じ行では比べられない理由. これから取り分けるか
               取り直すなら rows は None
