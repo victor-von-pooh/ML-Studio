@@ -74,13 +74,13 @@ const MOST_ROWS = 200
 
 const isBlank = (value: string) => value.trim() === ''
 
-/** 数の書き方. 「,」は, 3 桁ごとの区切りとして正しい位置にあるときだけ許す */
+/** 数の書き方. 「,」は 3 桁ごとの区切りとして正しい位置にあるときだけ許す */
 const NUMBER = /^[+-]?((\d+|[1-9]\d{0,2}(,\d{3})+)(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i
 
 /**
  * 欄の文を数にする (空は null, 数でなければ undefined)
  *
- * 誤った数を残すほうが断るより悪いので, 決まった書き方だけを読む. ほかの欄で使う `numberOf` は, 小数点に「,」を
+ * 誤った数を残すほうが断るより悪いので, 決まった書き方だけを読む. ほかの欄で使う `numberOf` は小数点に「,」を
  * 使う「0,74」を 74 と, 注の番号が付いた「0.74¹」を 0.741 と読む
  */
 export function readNumber(value: string): number | null | undefined {
@@ -93,7 +93,7 @@ export function readNumber(value: string): number | null | undefined {
   return Number.isFinite(found) ? found : undefined
 }
 
-/** 数を, 書いたとおりの桁まで 3 桁ごとに区切って出す (とても小さい数は, 0 に見えないように 1e-25 の形で出す) */
+/** 数を, 書いたとおりの桁まで 3 桁ごとに区切って出す (とても小さい数は 0 に見えないように 1e-25 の形で出す) */
 export const writtenNumber = (value: number) =>
   value !== 0 && Math.abs(value) < 1e-6
     ? String(value)
@@ -104,7 +104,7 @@ const EXTRA_DIGITS = 6
 
 /**
  * 測った表の数の出し方を決める. 測った数は 16 桁あり, そのままでは行どうしを見比べられないので, 表の全ての値と
- * 幅を同じ桁に丸める. 有効数字は, 最も大きい数で 3 桁 (1 までの数だけの表では, 割合と同じく小数 3 桁から). 整数の
+ * 幅を同じ桁に丸める. 有効数字は最も大きい数で 3 桁 (1 までの数だけの表では, 割合と同じく小数 3 桁から). 整数の
  * 桁は丸めない. 0 でない数が 0 に見えるか, 幅の両端が同じ数に見える間は, 桁を足す. 大きい数に桁を合わせると,
  * 小さい値どうしの違いが消えるので, 有効数字が 3 桁に届かない値が, ほかの行の違う値と同じ数に見える間も足す.
  * 送る数と残す数は丸めない
@@ -186,7 +186,7 @@ export function numbersBody(form: NumbersForm): Numbers {
   return {
     what: form.what.trim(),
     how: form.how.trim(),
-    // 欄に書くのは, 使う人が手で入れた数だけ
+    // 欄に書くのは使う人が手で入れた数だけ
     origin: 'manual',
     source: null,
     unit: textOf(form.unit),
@@ -317,7 +317,7 @@ export function numbersErrors(form: NumbersForm): NumbersErrors | null {
       ? {}
       : {
           pasted:
-            'この欄の行は、まだ表に入っていません。「貼り付けた行を足す」を押すか、要らなければ欄を空にしてください。',
+            'この欄の行はまだ表に入っていません。「貼り付けた行を足す」を押すか、要らなければ欄を空にしてください。',
         }),
     ...(written === 0
       ? { rows: '数を 1 行以上書いてください。数の表が要らなければ、表を消してください。' }
@@ -341,7 +341,7 @@ interface PastedLine {
 }
 
 /**
- * 貼り付けた文を, 渡した文字 (タブか「,」) で行と欄に分ける. 表計算ソフトは, 改行か区切りの入った
+ * 貼り付けた文を, 渡した文字 (タブか「,」) で行と欄に分ける. 表計算ソフトは改行か区切りの入った
  * 欄を「"」で囲むので, その中の改行と区切りは欄の中身とする
  */
 function pastedLines(text: string, mark: string): PastedLine[] {
@@ -442,7 +442,7 @@ const isUnit = (cell: string) => /^\([^)]*\)$/.test(cell.normalize('NFKC'))
  * 迷う行は見出しと見る
  *
  * @param line - 貼り付けた行
- * @param started - 見出しか数の行をもう読んだか. 読んだ後の行は, 後ろの欄にも語があるときだけ見出しと見る
+ * @param started - 見出しか数の行をもう読んだか. 読んだ後の行は後ろの欄にも語があるときだけ見出しと見る
  */
 function isHeading({ cells }: PastedLine, started: boolean): boolean {
   const [, value = '', ...rest] = cells
@@ -456,7 +456,7 @@ function isHeading({ cells }: PastedLine, started: boolean): boolean {
   // 「2025」のような数の見出しもあるが, 数の行を読んだ後なら, 後ろの欄の読めない数の行と見る
   if (isNumber(value)) return !started && worded && !counted
   if (started || worded) return worded
-  // 後ろの欄に語が無い行は, 値の欄が語なら見出しと見る. 「12万」のような読めない数とは, 数字の有る無しで見分ける
+  // 後ろの欄に語が無い行は値の欄が語なら見出しと見る. 「12万」のような読めない数とは, 数字の有る無しで見分ける
   const named = isWord(value) && !/\d/.test(value.normalize('NFKC'))
   return named || (isWord(value) && !counted && rest.some((cell) => cell !== ''))
 }
@@ -506,7 +506,7 @@ function columnsOf(headings: readonly PastedLine[]): Columns | string {
   const sides: (Side | null)[] = []
   for (let at = 2; at < width; at += 1) {
     const words = cellsAt(at)
-    // 2 段の見出しでは, 幅の添え書きのほかの, どの段の語も同じ欄を指すときだけ決まる. 単位だけの段は, 語の添え
+    // 2 段の見出しでは, 幅の添え書きのほかの, どの段の語も同じ欄を指すときだけ決まる. 単位だけの段は語の添え
     // 書きとして見る
     const units = words.filter(isUnit).join('')
     const found = new Set(
@@ -606,7 +606,7 @@ export function readPasted(text: string): Pasted {
   let headings: PastedLine[] = []
   // 今の見出しのうち, 欄に残す文にまだ入れていないもの
   let above: string[] = []
-  // 見出しかもしれない, 読めなかった行. この後の行は, 後ろの列の意味を決められない
+  // 見出しかもしれない, 読めなかった行. この後の行は後ろの列の意味を決められない
   let doubtful: string | null = null
   for (const line of [...pastedLines(text, mark), null]) {
     const started = read.rows.length > 0 || columns.named || headings.length > 0
@@ -680,7 +680,7 @@ export function isNumbersForm(value: unknown): value is NumbersForm {
   return Array.isArray(rows) && rows.every((row) => hasTexts(row, LINE_KEYS))
 }
 
-/** 残しておいた値が, 測った表の形か (元の中身は, 確定するときに ML-Studio が確かめる) */
+/** 残しておいた値が, 測った表の形か (元の中身は確定するときに ML-Studio が確かめる) */
 function isMeasuredTable(value: unknown): value is MeasuredTable {
   const itemsOf = (item: unknown) =>
     (typeof item === 'object' ? (item ?? {}) : {}) as Record<string, unknown>

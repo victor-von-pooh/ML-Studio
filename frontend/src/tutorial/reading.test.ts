@@ -142,7 +142,7 @@ describe('画面を操作しない章の台本', () => {
       const text = guideText(step)
       expect(text).toContain('欄の「次の章」で')
       expect(text).toContain(next)
-      // 「次へ」を待たずに止まる最後の文は, 次に押す「次の章」を光らせる
+      // 「次へ」を待たずに止まる最後の文は次に押す「次の章」を光らせる
       expect(step.lineTargets!.at(-1)).toBe(nextChapter)
     }
     const appendix = APPENDIX_GUIDE.at(-1)!
@@ -178,7 +178,7 @@ describe('画面を操作しない章の台本', () => {
     expect(answerList(document)?.tagName).toBe('OL')
     for (const [index, step] of APPENDIX_GUIDE.entries()) {
       expect(answersOf(index)(document)).toBe(rows[index])
-      // 見出しの手順の答えの文は, その見出しの答えを光らせる
+      // 見出しの手順の答えの文はその見出しの答えを光らせる
       const own = step.lineTargets!.map((find) => find(document))
       expect(own).toContain(rows[index])
       expect(own.filter((element) => rows.includes(element as HTMLLIElement))).toEqual(

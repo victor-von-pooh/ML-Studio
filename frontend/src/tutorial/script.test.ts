@@ -157,7 +157,7 @@ describe('画面の案内の台本', () => {
     ).toHaveLength(2)
   })
 
-  it('3 章の案内は, 欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
+  it('3 章の案内は欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
     const chapter = CHAPTERS.find((item) => item.number === 3)!
     expect(chapter.steps).toHaveLength(9)
     // 最後に止まる手順のほかは, 見出しの順に 1 つずつ
@@ -167,7 +167,7 @@ describe('画面の案内の台本', () => {
       expect(CHAPTER3_GUIDE[index]!.lines).toEqual(parts.flatMap((part) => part.lines))
   })
 
-  it('4 章の案内は, 欄の手順の見出し 1 つに 1 つの手順を当て, 見出しが前へ戻らない', () => {
+  it('4 章の案内は欄の手順の見出し 1 つに 1 つの手順を当て, 見出しが前へ戻らない', () => {
     const chapter = CHAPTERS.find((item) => item.number === 4)!
     expect(chapter.steps.map((step) => step.heading)).toEqual([
       '1 段目のデータの画面を開く',
@@ -184,7 +184,7 @@ describe('画面の案内の台本', () => {
     expect(CHAPTER4_PARTS).toHaveLength(chapter.steps.length)
     for (const [index, parts] of CHAPTER4_PARTS.entries())
       expect(CHAPTER4_GUIDE[index]!.lines).toEqual(parts.flatMap((part) => part.lines))
-    // 2 段目は, 1 段目の書き出しから学習の開始までと同じ区切りを 1 つの見出しにまとめる
+    // 2 段目は 1 段目の書き出しから学習の開始までと同じ区切りを 1 つの見出しにまとめる
     const [, firstExport, model, start, , , second] = CHAPTER4_PARTS
     expect(second!.slice(1)).toEqual([...model!, ...start!])
     expect(second![0]!.lines.slice(1)).toEqual(
@@ -192,7 +192,7 @@ describe('画面の案内の台本', () => {
     )
   })
 
-  it('区切りをつないだ手順は, 区切りの文の番号を直し, 何もしなかった区切りの文を流さない', async () => {
+  it('区切りをつないだ手順は区切りの文の番号を直し, 何もしなかった区切りの文を流さない', async () => {
     const calls: string[] = []
     const part = (lines: string[], work: boolean): GuidePart => ({
       lines,
@@ -331,7 +331,7 @@ describe('画面の案内の台本', () => {
     expect(step.firstLine?.(ctx.memo, document)).toBe(0)
   })
 
-  it('区切りをつないだ手順で最初に押す所は, 待つ間は最初の区切りの物, 続けるときは止まった区切りの物', async () => {
+  it('区切りをつないだ手順で最初に押す所は待つ間は最初の区切りの物, 続けるときは止まった区切りの物', async () => {
     document.body.innerHTML =
       '<button id="a">a</button><button id="a-first">a の最初</button><button id="b">b</button><select id="s"><option value="x">x</option></select>'
     const byId = (id: string) => () => document.getElementById(id)
@@ -371,7 +371,7 @@ describe('画面の案内の台本', () => {
     expect(step.firstTarget?.(document)?.id).toBe('a-first')
   })
 
-  it('3 章と 4 章の文は, 使う人を待つ間の文も, 30 字ほどまでで, 1 つの文に「。」を 1 つだけ置く', () => {
+  it('3 章と 4 章の文は使う人を待つ間の文も, 30 字ほどまでで, 1 つの文に「。」を 1 つだけ置く', () => {
     const lines = [
       ...CHAPTER3_GUIDE.flatMap((step) => step.lines),
       ...PICK_TEXTS.flat(),
@@ -394,7 +394,7 @@ describe('画面の案内の台本', () => {
   it('3 章から 6 章では, 手順の最後の文を押す文にしない', () => {
     // 最後の文は「次へ」を待つ間も出しておき, その間は吹き出しが次の手順で最初に押す所へ移る. 押す文のまま
     // 残すと, 吹き出しの文と光らせる所が食い違う. 押す文のほかに, 「〜が開きます。」のように, これから画面が
-    // 替わることを語る文も拾う. 章の最後の止まる手順は, 次の手順が無いので除く
+    // 替わることを語る文も拾う. 章の最後の止まる手順は次の手順が無いので除く
     for (const guide of [CHAPTER3_GUIDE, CHAPTER4_GUIDE, CHAPTER5_GUIDE, CHAPTER6_GUIDE])
       for (const step of guide.slice(0, -1)) {
         const last = step.lines.at(-1)!
@@ -490,7 +490,7 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('機械学習を使うと答える手順は, 既に答えてあれば「機械学習を使いますか」に答える文も「はい」を選ぶ文も出さずに最後の文へ飛ぶ', async () => {
+  it('機械学習を使うと答える手順は既に答えてあれば「機械学習を使いますか」に答える文も「はい」を選ぶ文も出さずに最後の文へ飛ぶ', async () => {
     const useStep = CHAPTER3_PARTS.flat().find((step) =>
       step.lines.includes('「はい」を選びます。'),
     )!
@@ -890,7 +890,7 @@ describe('画面の案内の台本', () => {
       ...CHAPTER5_GUIDE,
       ...CHAPTER6_PARTS.flat(),
     ].filter((step) => step.target(document) === read)
-    // 3 章の 2 段目の区切り, 6 章の作り直し (3 章の 1 段目の区切りは, target が最初の列の名前の欄を指す)
+    // 3 章の 2 段目の区切り, 6 章の作り直し (3 章の 1 段目の区切りは target が最初の列の名前の欄を指す)
     expect(steps).toHaveLength(2)
     for (const step of steps) {
       expect(step.firstTarget, guideText(step)).toBeDefined()
@@ -957,7 +957,7 @@ describe('画面の案内の台本', () => {
     const step = CHAPTER3_GUIDE.find((item) => guideText(item).startsWith('5 の節を開きます。'))!
     const nav =
       '<nav aria-label="問いの節"><button>5 作るもの</button><button>9 成功の基準</button></nav>'
-    // 6〜9 の節に答える手順の後は, 9 の節で最後に押した所でなく, 5 の節を開くボタンを光らせる
+    // 6〜9 の節に答える手順の後は 9 の節で最後に押した所でなく, 5 の節を開くボタンを光らせる
     document.body.innerHTML = `${nav}<h2>9. 成功の基準</h2><button>修正</button>`
     expect(step.firstTarget?.(document)?.textContent).toBe('5 作るもの')
     document.body.innerHTML = `${nav}<h2>5. 作るもの</h2>
@@ -1068,7 +1068,7 @@ describe('3 章の 7 の節と書き出し直す所', () => {
   /** 付録の答えの文 */
   const answer = (id: string) => String(umbrellaAnswer(id))
 
-  it('損得の根拠の文は, 言い表し方の文を飛ばしても, どの欄で入れるかが分かる', () => {
+  it('損得の根拠の文は言い表し方の文を飛ばしても, どの欄で入れるかが分かる', () => {
     const lines = section7().lines
     expect(lines[5]).toBe('行動の言い表し方は「調整する」の欄で入れます。')
     expect(lines[6]).toBe('損得の根拠は「調整する」の欄で入れます。')
@@ -1238,7 +1238,7 @@ describe('4 章の台本', () => {
   const modelDialog = (inner: string) =>
     `<dialog open aria-label="データセットと学習のプロジェクト">${inner}</dialog>`
 
-  it('データの画面を開く区切りは, 既に開いていればバーを押す文を出さず, 開いた画面の文だけを出す', async () => {
+  it('データの画面を開く区切りは既に開いていればバーを押す文を出さず, 開いた画面の文だけを出す', async () => {
     const region =
       '<section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button></section>'
     /** 上部のバーの段の欄で, 段 index を選ぶ */
@@ -1258,7 +1258,7 @@ describe('4 章の台本', () => {
       const pressed: string[] = []
       expect(await shownLines(part, started(pressed))).toEqual([0, 1, 2, 3])
       expect(pressed).toHaveLength(1)
-      // 既に開いている. 文は, 次の手順で最初に押す「学習のプロジェクトへ書き出す」の近くに出す
+      // 既に開いている. 文は次の手順で最初に押す「学習のプロジェクトへ書き出す」の近くに出す
       document.body.innerHTML = bar('p1', UMBRELLA_NAME) + region
       choosePart(index)
       const near: string[] = []
@@ -1293,7 +1293,7 @@ describe('4 章の台本', () => {
     expect(nav).toEqual(['モデルの作成・選定', 'データセットと学習のプロジェクト'])
   })
 
-  it('学習・評価の段階へ移る区切りは, 起きた所の文だけを出す', async () => {
+  it('学習・評価の段階へ移る区切りは起きた所の文だけを出す', async () => {
     const part = step('学習・評価の段階へ移ります。')
     const saved =
       '<section aria-label="学習のプロジェクトに保存"><p role="status">models/a.py に保存しました。</p></section>'
@@ -1401,9 +1401,9 @@ describe('4 章の台本', () => {
     expect(waits).toBe(1)
   })
 
-  it('判定を見る手順は, 使う人が先に「実験を開く」を押していれば, 押す文を出さない', async () => {
+  it('判定を見る手順は使う人が先に「実験を開く」を押していれば, 押す文を出さない', async () => {
     const part = step('「実験を開く」を押します。')
-    // 最初の文は, 押すときも押さないときも合う
+    // 最初の文は押すときも押さないときも合う
     expect(part.lines[0]).toBe('実験の画面で判定を見ます。')
     window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
     document.body.innerHTML =
@@ -1433,21 +1433,21 @@ describe('4 章の台本', () => {
     const first = (index: number) => CHAPTER4_GUIDE[index]!.firstTarget?.(document)?.textContent
     const exportRegion =
       '<section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button></section>'
-    // データの画面を開いた後は, 書き出すボタン (1 段目と 2 段目)
+    // データの画面を開いた後は書き出すボタン (1 段目と 2 段目)
     window.history.replaceState(null, '', '/data/sources/s1?project=p1')
     document.body.innerHTML = exportRegion
     expect(first(1)).toBe('学習のプロジェクトへ書き出す')
     expect(first(6)).toBe('学習のプロジェクトへ書き出す')
-    // 書き出した後は, 次の段階のボタン. 無ければ段階の並びの「モデルの作成・選定」
+    // 書き出した後は次の段階のボタン. 無ければ段階の並びの「モデルの作成・選定」
     document.body.innerHTML = `${exported}<button>モデルの作成・選定の段階へ</button>`
     expect(first(2)).toBe('モデルの作成・選定の段階へ')
     document.body.innerHTML = `<nav aria-label="段階"><a href="/model">モデルの作成・選定</a></nav>${exported}`
     expect(first(2)).toBe('モデルの作成・選定')
-    // 保存した後は, ダイアログの「学習・評価の段階へ」
+    // 保存した後はダイアログの「学習・評価の段階へ」
     window.history.replaceState(null, '', '/model?project=p1')
     document.body.innerHTML = modelDialog('<button>学習・評価の段階へ</button>')
     expect(first(3)).toBe('学習・評価の段階へ')
-    // 学習が終わった後は, 「実験を開く」(1 段目と 2 段目)
+    // 学習が終わった後は「実験を開く」(1 段目と 2 段目)
     window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
     document.body.innerHTML = '<a href="/train/projects/x/runs/r1">実験を開く</a>'
     expect(first(4)).toBe('実験を開く')
@@ -1513,12 +1513,12 @@ describe('4 章の台本', () => {
     const pressed: string[] = []
     const ctx = fakeContext(pressed)
     await expect(CHAPTER4_GUIDE[0]!.run(ctx)).rejects.toThrow(
-      'この章の案内は、3 章で作った傘の課題の問題で使えます。',
+      'この章の案内は 3 章で作った傘の課題の問題で使えます。',
     )
     // 名前は傘でも, 段が傘の課題の 2 つでない問題
     document.body.innerHTML = bar('mine', UMBRELLA_NAME, ['天気', '別の段']) + link
     await expect(CHAPTER4_GUIDE[0]!.run(ctx)).rejects.toThrow(
-      'この章の案内は、3 章で作った傘の課題の問題で使えます。',
+      'この章の案内は 3 章で作った傘の課題の問題で使えます。',
     )
     expect(pressed).toEqual([])
     expect(ctx.memo.problem).toBeNull()
@@ -2022,7 +2022,7 @@ describe('4 章の台本', () => {
   })
 
   /**
-   * 前に保存したモデルの定義がある保存の枠を置く. 「入力と出力を作る」は, 押すと作り直して押せない形を解く.
+   * 前に保存したモデルの定義がある保存の枠を置く. 「入力と出力を作る」は押すと作り直して押せない形を解く.
    * 返すのは「この場所に保存」, 押せない形の文の置き場所, 保存の結果の文
    */
   const savedBefore = () => {
@@ -2292,7 +2292,7 @@ describe('5 章の台本', () => {
   }
 
   /**
-   * 手順の文の出し方と押した所を calls に残す案内の部品. 指した要素は, id, 枠の名前, 文の頭の順で書く
+   * 手順の文の出し方と押した所を calls に残す案内の部品. 指した要素は id, 枠の名前, 文の頭の順で書く
    * (光らせる所が文と合うかを確かめるため)
    */
   const recording = (calls: string[]): GuideContext => {
@@ -2313,7 +2313,7 @@ describe('5 章の台本', () => {
     return ctx
   }
 
-  it('5 章の案内は, 欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
+  it('5 章の案内は欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
     const chapter = CHAPTERS.find((item) => item.number === 5)!
     expect(chapter.steps.map((item) => item.heading)).toEqual([
       '推論の段階へ移る',
@@ -2328,7 +2328,7 @@ describe('5 章の台本', () => {
       expect(CHAPTER5_GUIDE[index]!.lines).toEqual(parts.flatMap((part) => part.lines))
   })
 
-  it('5 章の文は, 使う人を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
+  it('5 章の文は使う人を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
     const lines = [
       ...CHAPTER5_GUIDE.flatMap((step) => step.lines),
       ...PROCEED_TEXTS,
@@ -2353,7 +2353,7 @@ describe('5 章の台本', () => {
     expect(inferEntry(document, false)?.textContent).toBe('推論の段階へ')
   })
 
-  it('推論の段階へ移る手順は, 「推論の段階へ」を押したときは段階の並びと一覧の文を出さない', async () => {
+  it('推論の段階へ移る手順は「推論の段階へ」を押したときは段階の並びと一覧の文を出さない', async () => {
     window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
     document.body.innerHTML =
       '<nav aria-label="段階"><a id="nav" href="/infer">推論</a></nav><div id="stage"><button id="go">推論の段階へ</button></div>'
@@ -2364,11 +2364,11 @@ describe('5 章の台本', () => {
     expect(CHAPTER5_GUIDE[0]!.firstTarget?.(document)?.id).toBe('go')
     const calls: string[] = []
     await CHAPTER5_GUIDE[0]!.run(recording(calls))
-    // 最後の 'say 5' は, 区切りを終えて残りの文を出しきる所
+    // 最後の 'say 5' は区切りを終えて残りの文を出しきる所
     expect(calls).toEqual(['say 1 go', 'jump 3', 'press go', 'say 3', 'jump 5', 'say 5', 'say 5'])
   })
 
-  it('推論の段階へ移る手順は, 段階の並びの「推論」と一覧の「段に分けた問題」を使ったときだけ, その文を出す', async () => {
+  it('推論の段階へ移る手順は段階の並びの「推論」と一覧の「段に分けた問題」を使ったときだけ, その文を出す', async () => {
     vi.useFakeTimers()
     try {
       // 推論パッケージの画面からは, 「推論の段階へ」が無いので段階の並びの「推論」で一覧へ戻る
@@ -2435,7 +2435,7 @@ describe('5 章の台本', () => {
     }
     // 赤の実験は自動で登録されないので, 前の推論パッケージで推論しないよう止まる
     await expect(CHAPTER5_GUIDE[0]!.run(ctx)).rejects.toThrow(
-      '判定が赤の実験は、推論パッケージとして自動では登録されません。',
+      '判定が赤の実験は推論パッケージとして自動では登録されません。',
     )
     expect(asked).toEqual([PROCEED_TEXTS.join('')])
     // 赤の実験は自動で登録されないので, 推論パッケージが登録される文を出さない
@@ -2452,7 +2452,7 @@ describe('5 章の台本', () => {
     const pressed: string[] = []
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
-    await expect(CHAPTER5_GUIDE[0]!.run(ctx)).rejects.toThrow('判定が赤の実験は、')
+    await expect(CHAPTER5_GUIDE[0]!.run(ctx)).rejects.toThrow('判定が赤の実験は')
     expect(pressed).toEqual(['推論の段階へ'])
     // 登録して「もう一度試す」を押すと, 段をつなぐ画面からそのまま進む
     await CHAPTER5_GUIDE[0]!.run(ctx)
@@ -2464,7 +2464,7 @@ describe('5 章の台本', () => {
       <button>推論の段階へ</button>`
     const pressed: string[] = []
     await expect(CHAPTER5_GUIDE[0]!.run(fakeContext(pressed))).rejects.toThrow(
-      'この章の案内は、3 章で作った傘の課題の問題で使えます。',
+      'この章の案内は 3 章で作った傘の課題の問題で使えます。',
     )
     expect(pressed).toEqual([])
   })
@@ -2480,7 +2480,7 @@ describe('5 章の台本', () => {
           '<dialog open aria-label="推論するデータ (最新の数日分など、各段の入力の列があるファイル)"><label for="p">パス</label><input id="p"></dialog>',
         ),
       )
-    // 「次へ」を待つ間に光らせるのは, 最初に読む 1 段目の推論パッケージの欄
+    // 「次へ」を待つ間に光らせるのは最初に読む 1 段目の推論パッケージの欄
     expect(bundleField(document)?.id).toBe('s0')
     expect(CHAPTER5_GUIDE[1]!.firstTarget?.(document)?.id).toBe('s0')
     const calls: string[] = []
@@ -2518,7 +2518,7 @@ describe('5 章の台本', () => {
     expect(asked).toEqual([PICK_SOURCE_TEXTS.join('')])
     expect(readingState(document)).toBe('readable')
     expect(readableLine(document)?.textContent).toBe('学習のときと同じ読み方で読めます (14 行)。')
-    // 次の手順で最初に押すのは, 最後に指した「段をつないで推論する」
+    // 次の手順で最初に押すのは最後に指した「段をつないで推論する」
     const next = CHAPTER5_GUIDE[2]!
     expect((next.firstTarget ?? next.target)(document)?.id).toBe('run')
   })
@@ -2636,7 +2636,7 @@ describe('5 章の台本', () => {
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     document.body.innerHTML = chainPage('~/data/recent.csv')
     reading('学習のときと同じ読み方で読めます (14 行)。', true)
-    // 元の実験の判定が赤の結果の画面は, 「承知の上で結論を見る」を押すまで, 結論を止めた枠だけを出す
+    // 元の実験の判定が赤の結果の画面は「承知の上で結論を見る」を押すまで, 結論を止めた枠だけを出す
     // (「最終の答え」も出さない)
     document.getElementById('run')!.addEventListener('click', () => {
       window.history.replaceState(null, '', '/infer/results/r1?project=p1&part=x')
@@ -2653,7 +2653,7 @@ describe('5 章の台本', () => {
         return
       }
       expect(target(document)?.textContent).toBe('承知の上で結論を見る')
-      // 開いたことの文は, 使う人が結論を出すまで出さない
+      // 開いたことの文は使う人が結論を出すまで出さない
       expect(calls).toEqual(['say 1 run', 'say 2 run', 'press run'])
       expect(done()).toBe(false)
       document.getElementById('stage')!.innerHTML =
@@ -2748,7 +2748,7 @@ describe('5 章の台本', () => {
     await expect(CHAPTER5_GUIDE[2]!.run(ctx)).rejects.toThrow('推論が終わりませんでした。')
   })
 
-  it('推論の段階へ移る手順と推論する手順は, 始めた画面に合わせて, 「次へ」を待つ間に光らせる所を変える', () => {
+  it('推論の段階へ移る手順と推論する手順は始めた画面に合わせて, 「次へ」を待つ間に光らせる所を変える', () => {
     // 段をつなぐ画面で始めたときは, 段階の並びの「推論」でなく, 次の手順で最初に読む推論パッケージの欄
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     document.body.innerHTML = `<nav aria-label="段階"><a id="nav" href="/infer">推論</a></nav>${chainPage('')}`
@@ -2794,7 +2794,7 @@ describe('5 章の台本', () => {
     expect(lossLine(document)).toBeNull()
   })
 
-  it('結論と理由を読む手順は, 文に合わせて光らせる所を, 最終の答え, 答えの表, 結論, 判定のラベル, 損の 1 行へ移す', async () => {
+  it('結論と理由を読む手順は文に合わせて光らせる所を, 最終の答え, 答えの表, 結論, 判定のラベル, 損の 1 行へ移す', async () => {
     window.history.replaceState(null, '', '/infer/results/r1?project=p1')
     document.body.innerHTML = `<div id="stage">
       <section aria-label="最終の答え"><div id="latest"><p>最も新しい答え</p></div>
@@ -2842,7 +2842,7 @@ describe('5 章の台本', () => {
     expect(calls).toContain('say 9 結論')
   })
 
-  it('結論と理由を読む手順は, 読む所が無ければ理由を出して止まる', async () => {
+  it('結論と理由を読む手順は読む所が無ければ理由を出して止まる', async () => {
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     document.body.innerHTML = '<div id="stage"></div>'
     await expect(CHAPTER5_GUIDE[3]!.run(recording([]))).rejects.toThrow(
@@ -2955,7 +2955,7 @@ describe('6 章の台本', () => {
     <li><button aria-pressed="${!second}">1 段目「天気」</button><button>書き出す</button></li>
     <li><button id="second" aria-pressed="${second}">2 段目「${SECOND_PART_NAME}」</button><button>書き出す</button></li></ol></section>${fold}`
 
-  it('6 章の案内は, 欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
+  it('6 章の案内は欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
     const chapter = CHAPTERS.find((item) => item.number === 6)!
     expect(chapter.steps.map((item) => item.heading)).toEqual([
       '損の比を動かす',
@@ -2969,7 +2969,7 @@ describe('6 章の台本', () => {
     expect(CHAPTER6_PARTS).toHaveLength(chapter.steps.length)
     for (const [index, parts] of CHAPTER6_PARTS.entries())
       expect(CHAPTER6_GUIDE[index]!.lines).toEqual(parts.flatMap((item) => item.lines))
-    // 学習までやり直す所は, 4 章の 2 段目と同じ区切りを使う (書き出す区切りは頭の 1 文だけが違う)
+    // 学習までやり直す所は 4 章の 2 段目と同じ区切りを使う (書き出す区切りは頭の 1 文だけが違う)
     const lines = (items: readonly GuidePart[]) => items.map((item) => item.lines)
     const retrain = CHAPTER6_PARTS[2]!
     const [secondTrain, secondVerdict] = [CHAPTER4_PARTS[6]!, CHAPTER4_PARTS[7]!]
@@ -2979,7 +2979,7 @@ describe('6 章の台本', () => {
     expect(retrain).toHaveLength(11)
   })
 
-  it('6 章の文は, 学習を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
+  it('6 章の文は学習を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
     for (const line of [...CHAPTER6_GUIDE.flatMap((step) => step.lines), ...REDO_TRAINING_TEXTS]) {
       // 英字の列の名前は日本語の字より幅が狭いので, 3 字を 2 字に数える
       const ascii = (line.match(/[ -~]/g) ?? []).length
@@ -3012,7 +3012,7 @@ describe('6 章の台本', () => {
     document.body.innerHTML =
       '<nav aria-label="問いの節"><button>5 段</button></nav><h2>4. 解き方</h2>'
     expect(first(2)).toBe('5 段')
-    // もう一度推論する手順の前は, 学習までやり直す手順が判定のカードを読んで終わるので, 待つ間は判定のカードが
+    // もう一度推論する手順の前は学習までやり直す手順が判定のカードを読んで終わるので, 待つ間は判定のカードが
     // 光ったまま (次の手順の最初の所は使わない. 下のテストで見る)
     // 2 つの結果を比べる: 結果の画面のたたんだ「調整する」
     resultPage(false)
@@ -3082,7 +3082,7 @@ describe('6 章の台本', () => {
     )
   })
 
-  it('「調整する」の欄を開く区切りは, 開いていれば何も言わず, 開いたときは開いた枠の近くに文を出す', async () => {
+  it('「調整する」の欄を開く区切りは開いていれば何も言わず, 開いたときは開いた枠の近くに文を出す', async () => {
     resultPage(false)
     const fold = document.querySelector('button')!
     fold.addEventListener('click', () => {
@@ -3127,7 +3127,7 @@ describe('6 章の台本', () => {
     }
   })
 
-  it('数え直した表を読む所は, 見逃しの損を下げたか上げたかに合う文だけを出す', async () => {
+  it('数え直した表を読む所は見逃しの損を下げたか上げたかに合う文だけを出す', async () => {
     const read = part(0, 3)
     expect(read.lines[0]).toBe('「試した前提で答え合わせを数え直す」の表を読みます。')
     for (const [miss, want] of [
@@ -3173,7 +3173,7 @@ describe('6 章の台本', () => {
     }
   })
 
-  it('2 段目を書き出し直す区切りは, 名前を入れる前に名前の文を出し, 書き出した後に続けたときは何もしない', async () => {
+  it('2 段目を書き出し直す区切りは名前を入れる前に名前の文を出し, 書き出した後に続けたときは何もしない', async () => {
     window.history.replaceState(null, '', '/problem/problems/p1')
     document.body.innerHTML = `<dialog open aria-label="学習のプロジェクトを書き出す">
       <label for="name">実験の名前</label><input id="name" />
@@ -3233,7 +3233,7 @@ describe('6 章の台本', () => {
     await CHAPTER6_GUIDE[0]!.run(ctx)
     expect(pressed).toEqual([])
     expect(ctx.memo.redo).toBe('redo')
-    // 問題から読むのは, 作り直しを始めたかを記録していない最初の 1 回だけ
+    // 問題から読むのは作り直しを始めたかを記録していない最初の 1 回だけ
     expect(fetched).toHaveBeenCalledTimes(1)
     expect(fetched.mock.calls[0]).toEqual(['/api/problem/problems/p1', expect.objectContaining({})])
   })
@@ -3287,7 +3287,7 @@ describe('6 章の台本', () => {
     expect(reshapeButton(document)?.id).toBe('second')
   })
 
-  it('2 段目を選ぶ区切りは, 押したときだけ押す文を出し, 最後に選ばれた 2 段目を指す', async () => {
+  it('2 段目を選ぶ区切りは押したときだけ押す文を出し, 最後に選ばれた 2 段目を指す', async () => {
     window.history.replaceState(null, '', '/problem/problems/p1')
     // 5 の節が開いておらず, 2 段目も選ばれていない
     document.body.innerHTML =
@@ -3310,7 +3310,7 @@ describe('6 章の台本', () => {
     expect(again).toEqual([])
   })
 
-  it('読み方を変える区切りは, 「調整する」の欄が開いていれば欄を開く文を出さない', async () => {
+  it('読み方を変える区切りは「調整する」の欄が開いていれば欄を開く文を出さない', async () => {
     window.history.replaceState(null, '', '/problem/problems/p1')
     const rows = `<section aria-labelledby="r"><h3 id="r">データの読み方</h3><ul>
       <li><span>「${SECOND_PART_NAME}」の段: data.csv</span><button id="reshape">読み方を変える</button></li></ul></section>`
@@ -3359,7 +3359,7 @@ describe('6 章の台本', () => {
     expect(near).toEqual(['value', 'この読み方で読む'])
   })
 
-  it('2 段目のデータの画面を開く区切りは, バーのボタンの名前を書いた文を出し, 開いたら書き出す欄を指す', async () => {
+  it('2 段目のデータの画面を開く区切りはバーのボタンの名前を書いた文を出し, 開いたら書き出す欄を指す', async () => {
     const dataPart = CHAPTER6_PARTS[2]!.find((item) =>
       item.lines.includes('ここが 2 段目のデータの画面です。'),
     )!
@@ -3401,7 +3401,7 @@ describe('6 章の台本', () => {
     expect(near).toEqual(['学習のプロジェクトへ書き出す'])
   })
 
-  it('推論の段階へ移る区切りは, 押した所の文だけを出し, 判定が赤なら登録される文を出さない', async () => {
+  it('推論の段階へ移る区切りは押した所の文だけを出し, 判定が赤なら登録される文を出さない', async () => {
     const runPage = (red: boolean) => {
       window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
       document.body.innerHTML = `<nav aria-label="段階"><a href="/infer">推論</a></nav><div id="stage">
@@ -3422,7 +3422,7 @@ describe('6 章の台本', () => {
     red.memo.redo = 'redo'
     const shown: number[] = [0]
     red.say = async (line) => void shown.push(line)
-    await expect(part(3, 0).run(red)).rejects.toThrow('判定が赤の実験は、')
+    await expect(part(3, 0).run(red)).rejects.toThrow('判定が赤の実験は')
     expect(shown).toEqual([0, 1])
     // 「承知の上で進む」が出ていれば, それを光らせ, 押すよう頼んで待つ (案内は押さない)
     runPage(true)
@@ -3440,7 +3440,7 @@ describe('6 章の台本', () => {
       document.getElementById('proceed')!.remove()
       expect(done()).toBe(true)
     }
-    await expect(part(3, 0).run(asking)).rejects.toThrow('判定が赤の実験は、')
+    await expect(part(3, 0).run(asking)).rejects.toThrow('判定が赤の実験は')
     expect(asked).toEqual([PROCEED_TEXTS.join('')])
     // 段をつなぐ画面で始めたときは, 何もしないので段階の並びの「推論」を光らせない
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
@@ -3448,7 +3448,7 @@ describe('6 章の台本', () => {
     expect(part(3, 0).target(document)).toBeNull()
   })
 
-  it('推論するデータは, 前のファイルが読めればそのまま使い, 選ばれていないか読めなければ選ぶ文を出す', async () => {
+  it('推論するデータは前のファイルが読めればそのまま使い, 選ばれていないか読めなければ選ぶ文を出す', async () => {
     /** 段をつなぐ画面 (推論するデータは source, 読み方の欄の文は reading) */
     const chainPage = (source: string, reading: string) => {
       window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
@@ -3480,7 +3480,7 @@ describe('6 章の台本', () => {
       ctx.memo.redo = 'redo'
       expect(await shownLines(part(3, 1), ctx, [], waited), source || '空').toEqual(want)
       expect(pressed).toEqual(pressing)
-      // 使う人が選ぶのを待つ直前の文は, 「選ぶ」を押す文ではなく, ファイルを選ぶのが使う人だと伝える文
+      // 使う人が選ぶのを待つ直前の文は「選ぶ」を押す文ではなく, ファイルを選ぶのが使う人だと伝える文
       expect(waited).toEqual(pressing.length === 0 ? [] : ['ファイルはあなたが選びます。'])
     }
   })
@@ -3501,12 +3501,12 @@ describe('6 章の台本', () => {
     expect(await shownLines(part(3, 2), ctx, near, waited)).toEqual([0, 1, 2, 3])
     expect(pressed).toEqual(['段をつないで推論する'])
     expect(near).toEqual(['run', 'run', '調整する 既定のまま'])
-    // 推論を待つ直前の文は, 押す文ではなく, 推論が何をするかを伝える文
+    // 推論を待つ直前の文は押す文ではなく, 推論が何をするかを伝える文
     expect(waited).toEqual(['前の段の予測を、次の段の入力に渡します。'])
     expect(ctx.memo.redo).toBe('inferred')
   })
 
-  it('名前を付ける区切りは, 「調整する」の欄が開いていれば欄を開く文を出さない', async () => {
+  it('名前を付ける区切りは「調整する」の欄が開いていれば欄を開く文を出さない', async () => {
     const named = () =>
       document.getElementById('stage')!.addEventListener('click', (event) => {
         const target = event.target as Element
@@ -3604,7 +3604,7 @@ describe('6 章の台本', () => {
     // 比べの画面で始め直しても, 比べ直さない
     await part(4, 2).run(ctx)
     expect(pressed).toHaveLength(4)
-    // 読む区切りは, 「何が違うか」と損の差の行を光らせる
+    // 読む区切りは「何が違うか」と損の差の行を光らせる
     const near: string[] = []
     await shownLines(part(4, 3), ctx, near)
     await shownLines(part(4, 4), ctx, near)

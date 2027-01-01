@@ -85,7 +85,7 @@ afterEach(() => {
 })
 
 describe('問いのカードで選ぶ', () => {
-  it('新しい問題は, 選んだ層から組むのを先に勧め, 層とデータを入れて作る', async () => {
+  it('新しい問題は選んだ層から組むのを先に勧め, 層とデータを入れて作る', async () => {
     const { sent, actions } = await open([openThemeOf({ questions: [measured(), following()] })])
     expect(option(LAYER)).toBeChecked()
     expect(card().getByText(/^この問いの文を名前にした、新しい問題を作ります。/)).toHaveTextContent(
@@ -100,7 +100,7 @@ describe('問いのカードで選ぶ', () => {
     const { sent } = await open([openThemeOf({ questions: [measured(), following()] })])
     fireEvent.click(option('層を使わずに作る'))
     expect(option(LAYER)).not.toBeChecked()
-    expect(card().getByText(/データは、作った後の画面で選びます。$/)).toBeInTheDocument()
+    expect(card().getByText(/データは作った後の画面で選びます。$/)).toBeInTheDocument()
     press('この問いの問題を作る')
     await waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]!.body).toEqual({ revision: 'r1' })
@@ -135,7 +135,7 @@ describe('問いのカードで選ぶ', () => {
   it('問題を作っている間は, 送ったものと違うものを選べない', async () => {
     const waiting = new Promise<Answer>(() => {})
     await open([openThemeOf({ questions: [measured(), following()] })], { [MAKE]: [waiting] })
-    // 欄が何の選択かは, 欄の名前で分かる
+    // 欄が何の選択かは欄の名前で分かる
     expect(field()).toBeEnabled()
     expect(within(field()!).getAllByRole('radio')).toHaveLength(2)
     press('この問いの問題を作る')
@@ -144,7 +144,7 @@ describe('問いのカードで選ぶ', () => {
     expect(field()).toBeDisabled()
   })
 
-  it('同じ名前の別のデータで測った層は, 選ぶ欄でも作る前の文でも場所で見分けられる', async () => {
+  it('同じ名前の別のデータで測った層は選ぶ欄でも作る前の文でも場所で見分けられる', async () => {
     const { data } = startLayerOf()
     const other = startLayerOf({
       measure: 'b'.repeat(32),
@@ -170,7 +170,7 @@ describe('問いのカードで選ぶ', () => {
         .getAllByTestId('question-begun')
         .map((item) => item.textContent),
     ).toEqual([
-      'someone/speech の層 8 から始めた問題です。この層は、データ (voices) で測って選びました。',
+      'someone/speech の層 8 から始めた問題です。この層はデータ (voices) で測って選びました。',
       left,
       unset,
     ])

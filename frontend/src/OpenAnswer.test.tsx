@@ -201,14 +201,14 @@ describe('問題の無い問いに答える', () => {
     press('確定して次の問いへ進む')
     const alert = await screen.findByRole('alert')
     expect(cards()[1]).toContainElement(alert)
-    expect(alert).toHaveTextContent('答えと次の問いは残しました。問題は、まだ作れていません。')
+    expect(alert).toHaveTextContent('答えと次の問いは残しました。問題はまだ作れていません。')
     expect(alert).toHaveTextContent('問題を作れませんでした。')
     expect(draft()).toBeNull()
     press('この問いの問題を作る')
     await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
   })
 
-  it('答えた後は, 答えを送らずに次の問いだけを足せる', async () => {
+  it('答えた後は答えを送らずに次の問いだけを足せる', async () => {
     const saved = openThemeOf({ revision: 'r2', questions: [answered(), following()] })
     const { sent } = await open([openThemeOf({ questions: [answered()] })], {
       [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: SECOND }]],
@@ -276,7 +276,7 @@ describe('問題の無い問いに答える', () => {
     expect(conclusion.limits).toEqual([mixed, range, count, ...notes, '先月だけの数。'])
   })
 
-  it('測った表を付けた書きかけは, 開き直しても残る', async () => {
+  it('測った表を付けた書きかけは開き直しても残る', async () => {
     const tables = [layersOf(), baselineOf()]
     localStorage.setItem(DRAFT, JSON.stringify({ answer: '層 8 に残っている。', tables }))
     await open([openThemeOf()])
@@ -284,7 +284,7 @@ describe('問題の無い問いに答える', () => {
     expect(screen.getByRole('table', { name: '比べる相手の値' })).toBeInTheDocument()
   })
 
-  it('モデルを測って決める問いは, 問題を作ることを先に勧め, 作らずに答えると問い方が替わると伝える', async () => {
+  it('モデルを測って決める問いは問題を作ることを先に勧め, 作らずに答えると問い方が替わると伝える', async () => {
     const usable = openOf({ kind: 'usable', line: 0.5 })
     const { sent } = await open([openThemeOf({ questions: [usable] })], {
       [ANSWER]: [[409, { detail: '断られました。' }]],
@@ -348,7 +348,7 @@ describe('書きかけと, 途中で断られたとき', () => {
       ],
     })
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '書きかけの後に、この問いの答えが確定されています。今の答えは、「ほかの画面の答え」です。',
+      '書きかけの後に、この問いの答えが確定されています。今の答えは「ほかの画面の答え」です。',
     )
     expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveValue('自分の答え')
     expect(screen.queryByRole('textbox', { name: '限界 1' })).toBeNull()
@@ -558,7 +558,7 @@ describe('書きかけと, 途中で断られたとき', () => {
     press('確定する')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('確定できませんでした。数の表の行が多すぎます。')
-    expect(alert).toHaveTextContent('書いた文は、このブラウザに残っています。')
+    expect(alert).toHaveTextContent('書いた文はこのブラウザに残っています。')
     expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveValue(
       '駅前の店で 12 回あった。',
     )
@@ -597,7 +597,7 @@ describe('書きかけと, 途中で断られたとき', () => {
     press('確定する')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('この画面を開いた後に、変わった所があります。')
-    expect(alert).toHaveTextContent('この問いの答えは、「ほかの画面の答え」で確定されました。')
+    expect(alert).toHaveTextContent('この問いの答えは「ほかの画面の答え」で確定されました。')
     expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveValue('自分の答え')
     // 相手の限界と数の表を, 自分の答えに混ぜない
     expect(screen.queryByRole('textbox', { name: '限界 1' })).toBeNull()
@@ -665,7 +665,7 @@ describe('書きかけと, 途中で断られたとき', () => {
     fireEvent.click(screen.getByRole('radio', { name: '問題を作って進む' }))
     press('確定して次の問いへ進む')
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '答えと次の問いは残しました。問題は、まだ作れていません。',
+      '答えと次の問いは残しました。問題はまだ作れていません。',
     )
     expect(cards()).toHaveLength(2)
     expect(cards()[0]).toHaveTextContent(openConclusionOf().answer)
@@ -680,7 +680,7 @@ describe('書きかけと, 途中で断られたとき', () => {
     write('分かったこと', '自分の答え')
     press('確定する')
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '答えは、その問題のページで確定してください。',
+      '答えはその問題のページで確定してください。',
     )
     expect(screen.queryByRole('form')).toBeNull()
     expect(screen.getByTestId('left-draft')).toHaveTextContent('自分の答え')

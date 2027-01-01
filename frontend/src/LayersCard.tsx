@@ -55,7 +55,7 @@ const SHORT_LEAD =
 
 /** 測る内容を決めている間と, 頼んだ後の説明 */
 const LEAD =
-  'モデルは、いくつもの層を順に通して、音声や文を少しずつ別の数の並びに変えていきます。ここでは、1 つの層の値だけから、簡単な計算で答えをどれだけ当てられるかを、層ごとに測ります。よく当てられる層ほど、その答えの手がかりが残っています。'
+  'モデルはいくつもの層を順に通して、音声や文を少しずつ別の数の並びに変えていきます。ここでは、1 つの層の値だけから、簡単な計算で答えをどれだけ当てられるかを、層ごとに測ります。よく当てられる層ほど、その答えの手がかりが残っています。'
 
 /** 書きかけと, 答えに添える数の表の, 替えるもの */
 interface Changed {
@@ -63,7 +63,7 @@ interface Changed {
   tables?: AnswerTable[]
 }
 
-/** 場所で書いたモデルは, 最後の名前だけを出す */
+/** 場所で書いたモデルは最後の名前だけを出す */
 const shortName = (name: string): string =>
   /^[/~]/.test(name) ? (name.split('/').findLast((part) => part !== '') ?? name) : name
 
@@ -108,7 +108,7 @@ const STATES: Readonly<Record<LayersState, string>> = {
   stopped: '途中で止めました。もう一度測ると、初めから測ります。',
   failed: '測れませんでした。',
   lost: '結果を出せません。',
-  unread: '今は、様子を読めません。',
+  unread: '今は様子を読めません。',
 }
 
 const LOADING =
@@ -205,7 +205,7 @@ const BLIND_TEXTS: Readonly<Record<GapSide, (target: string) => string>> = {
 /** 選んだ層を, 重みが乱数の同じ層と比べて言えること */
 const LEARNED_TEXTS: Readonly<Record<GapSide, string>> = {
   better:
-    '何も学習していないモデルの同じ層より、はっきり良い値です。その分は、モデルが学習で身に付けたものです。',
+    '何も学習していないモデルの同じ層より、はっきり良い値です。その分はモデルが学習で身に付けたものです。',
   unsure:
     '何も学習していないモデルの同じ層と、差があると言い切れません。モデルが学習で身に付けたものとは言えません。',
   worse:
@@ -449,7 +449,7 @@ function ItemView({
           ))}
         </ul>
       </div>
-      {/* 様子が替わったときに読み上げるように, 枠はいつも置く. 進みの割合は, 何度も読み上げないように入れない */}
+      {/* 様子が替わったときに読み上げるように, 枠はいつも置く. 進みの割合は何度も読み上げないように入れない */}
       <div role="status" className="text-[15px] text-ink">
         <p className={state === 'failed' || state === 'lost' ? 'font-bold' : ''}>
           {isLoading(item) ? LOADING : STATES[state]}
@@ -510,7 +510,7 @@ function removalTexts(question: Question, tables: AnswerTable[], id: string): st
     ...(past.length === 0
       ? []
       : [
-          '確定した答えに入っている表は、消えずに残ります。ただし、同じ内容で測り直すまで、層を選び直せません。',
+          '確定した答えに入っている表は消えずに残ります。ただし、同じ内容で測り直すまで、層を選び直せません。',
         ]),
     ...(kept === null || others.length === 0
       ? []
@@ -712,7 +712,7 @@ export function LayersCard({
   const unfit = items === null ? null : unfitOf(question, tables, items)
   const unfitItem = items?.find((item) => item.id === unfit?.id)
   const shown = items?.toReversed() ?? []
-  // 結果は, 答えに入れたものと, 一番新しく測り終えたものだけを開いておく
+  // 結果は答えに入れたものと, 一番新しく測り終えたものだけを開いておく
   const newest = shown.find((item) => item.state === 'done')
   const lead = draft.opened || shown.length > 0 ? LEAD : SHORT_LEAD
   const body = (
@@ -809,7 +809,7 @@ export function LayersCard({
                   if (action === 'stop') void halt(item)
                   else if (action === 'again') void again(item)
                   else if (action === 'edit') open({ form: layersFormOf(item.asked) })
-                  // 測り終えた結果と, 答えの表が替わるか外れるものは, 確かめてから消す
+                  // 測り終えた結果と, 答えの表が替わるか外れるものは確かめてから消す
                   else if (
                     item.state === 'done' ||
                     withoutItem(question, tables, item.id) !== tables

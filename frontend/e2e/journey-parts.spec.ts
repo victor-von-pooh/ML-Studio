@@ -196,7 +196,7 @@ test('傘の問題で, 段の欄を触らずに次にすることと書き出し
   })
   await openStudio(page)
   const { id, name } = await createUmbrella(page)
-  // 段に分けた問題は, 段ごとに「<問題の名前> <段の名前>」のフォルダへ書き出す
+  // 段に分けた問題は段ごとに「<問題の名前> <段の名前>」のフォルダへ書き出す
   const projectDir = defaultProjectDir(`${name} 1 段目`)
   // 上部のバーの段の欄 (読むだけで触らない). 問題の設定の段階の画面にも「段」の欄があるので役割で選ぶ
   const part = page.getByRole('combobox', { name: '段', exact: true })

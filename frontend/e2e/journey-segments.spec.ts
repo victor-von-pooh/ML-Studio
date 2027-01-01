@@ -80,7 +80,7 @@ async function openSegmentsProblem(page: Page): Promise<string> {
     data: { path: `${SAMPLE_DATA}/${FOLDER}` },
   })
   expect(attached.ok(), `${FOLDER} のフォルダを入れられませんでした`).toBe(true)
-  // 区間の表を置いた音声のフォルダは, 読み込みが区間の列 segments を作る
+  // 区間の表を置いた音声のフォルダは読み込みが区間の列 segments を作る
   const { questions } = (await attached.json()) as {
     questions: { id: string; value: unknown }[]
   }
@@ -173,7 +173,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
 
   // 2. データの分析: 問題の設定が入れたレシピの下書き (16 kHz にそろえる, 1 チャンネルにする, 既製の
   // モデルの特徴の抽出で 10 秒にそろえる 1 件ごとの前処理と, 区間を刻みごとのクラスにする正解の手順) が
-  // 入った状態で始まる. 問題のカードは, 書き出すと区間の列がどんな正解になるかを言う
+  // 入った状態で始まる. 問題のカードは書き出すと区間の列がどんな正解になるかを言う
   await expectRecipeOpened(page)
   await expect(
     page.getByRole('heading', { name: '1 件ごとの前処理 (3)', exact: true }),
@@ -211,7 +211,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   await expect(pretrainedRow).toContainText(MODEL)
   const revision = /リビジョン ([0-9a-f]{40})/.exec(await pretrainedRow.innerText())?.[1]
   expect(revision, '書き出したデータセットのリビジョンがハッシュではありません').toBeTruthy()
-  // 問題のカードは, 書き出したデータセットの区間の正解 (区間の列, クラス, 刻みの秒, 1 件の正解の形) を出す
+  // 問題のカードは書き出したデータセットの区間の正解 (区間の列, クラス, 刻みの秒, 1 件の正解の形) を出す
   const segmentRows = problemCard.getByRole('table', { name: '区間の正解', exact: true })
   await expect(segmentRows.getByRole('row', { name: /^区間の列 segments / })).toBeVisible()
   await expect(
@@ -269,7 +269,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   const spec = readFileSync(`${projectDir}/models/model.yaml`, 'utf-8')
-  // 入力の長さは, データの分析の段階でそろえた 1 秒の 16 kHz の波形の 16000 になる
+  // 入力の長さはデータの分析の段階でそろえた 1 秒の 16 kHz の波形の 16000 になる
   expect(topBlock(spec, 'inputs')).toMatch(/\n {4}shape: \[\d+, 16000\]\n/)
   const nodes = topBlock(spec, 'nodes')
   expect(nodes).toContain(`model_name: ${MODEL}`)
@@ -356,7 +356,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   // レシピと定義と同じ名前とリビジョンが残る. 音声のフォルダを推論すると, 全ての件を推論し, 見つけた
   // 区間の数を結論で言う
   await reachBundle(page, NAME)
-  // 推論パッケージは出力の形が問題と同じなので問題につながる. 問題のカードは, 意思決定を付けず出力の形
+  // 推論パッケージは出力の形が問題と同じなので問題につながる. 問題のカードは意思決定を付けず出力の形
   // ごとの決め方で結論を出すと言う (カードは ② 調整する欄の中)
   await expect(
     page.getByText(`選んだ問題「${NAME}」につなぎました。`, { exact: false }),
@@ -370,7 +370,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   )
   expect(bundles, '学習の実験に推論パッケージがありません').toHaveLength(1)
   const manifest = readFileSync(path.join(bundles[0], 'inference.yaml'), 'utf-8')
-  // 推論パッケージの出力の設定は, 出力の形が時間の区間で, クラスはデータセットのクラスの並びになる
+  // 推論パッケージの出力の設定は出力の形が時間の区間で, クラスはデータセットのクラスの並びになる
   const outputBlock = topBlock(manifest, 'output')
   expect(wordOf(outputBlock, 'form')).toBe('segments')
   expect(outputBlock).toContain(`\n  classes:\n${CLASSES.map((name) => `  - ${name}\n`).join('')}`)

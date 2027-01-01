@@ -78,7 +78,7 @@ describe('頼む内容', () => {
   it('列の中身から, 当てたい答えが種類か数かを決める', () => {
     expect(guessedForm(COLUMNS, '高さ')).toBe('values')
     expect(guessedForm(COLUMNS, '高低')).toBe('classes')
-    // 0 と 1 だけの列は, 数でなく 2 つの種類と見る
+    // 0 と 1 だけの列は数でなく 2 つの種類と見る
     expect(guessedForm(COLUMNS, '当たり')).toBe('classes')
     expect(guessedForm(COLUMNS, '空')).toBeNull()
     expect(guessedForm(COLUMNS, '無い列')).toBeNull()
@@ -129,7 +129,7 @@ describe('頼む内容', () => {
     })
   })
 
-  it('項目ごとに良い向きを決め, 見つけたい種類は, 要る項目でだけ送る', () => {
+  it('項目ごとに良い向きを決め, 見つけたい種類は要る項目でだけ送る', () => {
     const classes = formOf({ target: '高低', positive: '高い' })
     expect(layersBody(classes, TABLE)).toMatchObject({
       metric: { name: 'accuracy', better: 'higher' },
@@ -144,7 +144,7 @@ describe('頼む内容', () => {
     expect(metricOf({ ...classes, metric: 'recall', form: 'values' }, COLUMNS)?.name).toBe('mae')
   })
 
-  it('列と種類の名前は, 前後の空白を除かずに送り, 空白だけなら書いていないことにする', () => {
+  it('列と種類の名前は前後の空白を除かずに送り, 空白だけなら書いていないことにする', () => {
     const spaced = {
       target: ' 有無',
       positive: ' 有',
@@ -286,7 +286,7 @@ describe('選んだ層の表', () => {
     expect(layerRows(unfinishedOf({ state: 'waiting' }))).toEqual([])
   })
 
-  it('差を求められなかった層は, 差を言い切れない層と分ける', () => {
+  it('差を求められなかった層は差を言い切れない層と分ける', () => {
     const { layers } = layersResultOf()
     const changed = layers.map((layer) => ({
       ...layer,
@@ -308,7 +308,7 @@ describe('選んだ層の表', () => {
     expect(valuelessLayers(layersResultOf({ layers: changed }))).toEqual(['層 0', '層 12'])
   })
 
-  it('注意は, 測った後に足した知らせも入った, 表のものを使う', () => {
+  it('注意は測った後に足した知らせも入った, 表のものを使う', () => {
     expect(notesOf(layersItemOf())).toEqual(NOTES)
     const added = [...NOTES, '作り直されました。']
     expect(notesOf(layersItemOf({ tables: layerTablesOf({ notes: added }) }))).toEqual(added)
@@ -356,7 +356,7 @@ describe('確定できない表', () => {
   const item = layersItemOf()
   const tables = pickedTables(item, '層 12')
 
-  it('今の結果と同じ表は, 選んだ層が違っても確定できる', () => {
+  it('今の結果と同じ表は選んだ層が違っても確定できる', () => {
     expect(unfitOf(question, tables, [item])).toBeNull()
     expect(unfitOf(question, [], [item])).toBeNull()
     expect(unfitOf(question, [EMPTY_NUMBERS], [])).toBeNull()
@@ -371,16 +371,16 @@ describe('確定できない表', () => {
     for (const state of ['lost', 'stopped', 'failed', 'reading'] as const)
       expect(unfitOf(question, tables, [unfinishedOf({ state })])?.why).toBe('unfinished')
     expect(unfitOf(question, tables, [])?.why).toBe('missing')
-    // 今は読めないだけの結果は, 変わったとは言わない
+    // 今は読めないだけの結果は変わったとは言わない
     expect(unfitOf(question, tables, [unfinishedOf({ state: 'unread' })])).toBeNull()
   })
 
-  it('前に確定した表は, 測定が消えていても確定できる', () => {
+  it('前に確定した表は測定が消えていても確定できる', () => {
     const settled = openOf({
       conclusions: [openConclusionOf({ evidence: tables.map(evidenceWith) })],
     })
     expect(unfitOf(settled, tables, [])).toBeNull()
-    // 確定した後に層を選び直した表は, 前の表とは違う
+    // 確定した後に層を選び直した表は前の表とは違う
     expect(unfitOf(settled, pickedTables(item, '層 0'), [])?.why).toBe('missing')
   })
 })
@@ -401,7 +401,7 @@ describe('測定を消した後の表', () => {
     expect(withoutItem(openOf(), tables, OTHER_MEASURED)).toBe(tables)
   })
 
-  it('前に確定した表は残し, 確定した後に選び直した表は, 一番新しい確定した答えの表に戻す', () => {
+  it('前に確定した表は残し, 確定した後に選び直した表は一番新しい確定した答えの表に戻す', () => {
     const question = settled('層 0', '層 8')
     const past = concludedTables(question, MEASURED)
     expect(past.map(layerIn)).toEqual(['層 8', '層 0'])
@@ -464,7 +464,7 @@ describe('書きかけと文', () => {
     expect(countedText(layersResultOf())).toBe('200 件で測りました。')
     const left_out = { failed: 2, unlabeled: 0, learned: 1200 }
     expect(countedText(layersResultOf({ left_out }))).toBe(
-      '200 件で測りました。読めなかった 2 件と、モデルが学習に使った 1,200 件は、除きました。',
+      '200 件で測りました。読めなかった 2 件と、モデルが学習に使った 1,200 件は除きました。',
     )
   })
 })

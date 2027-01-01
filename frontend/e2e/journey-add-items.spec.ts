@@ -57,7 +57,7 @@ test('言い切れない答えの評価に, 後から集めた行を足して測
   // 2. 足す前に, 目安と, 足すたびに条件が厳しくなることが分かる
   const card = page.getByRole('region', { name: '行を足して測り直す' })
   await expect(card.getByTestId('add-items-needed')).toHaveText(
-    /^足す数の目安は、あと [\d,]+ 行ほどです。.+足りないことも、もっと少なくて済むこともあります。$/,
+    /^足す数の目安はあと [\d,]+ 行ほどです。.+足りないことも、もっと少なくて済むこともあります。$/,
     { timeout: 30_000 },
   )
   // 行を増やすかは目安に任せ, 答えの囲みでは勧めない
@@ -112,14 +112,14 @@ test('言い切れない答えの評価に, 後から集めた行を足して測
   expect(resent).toBe(1)
   const after = before + 1200
   await expect(outcome).toContainText(
-    `評価用の行は、${before} 行から ${after.toLocaleString('ja-JP')} 行になりました。`,
+    `評価用の行は ${before} 行から ${after.toLocaleString('ja-JP')} 行になりました。`,
   )
   await expect(outcome).toContainText('選んだデータの 2,110 行のうち、910 行は足していません。')
   await expect(outcome.getByRole('listitem').filter({ hasText: '学習に使った行' })).toHaveCount(1)
   await expect(outcome).toContainText('正解の無い行: 10 行')
   await expect(outcome).toContainText('使わなかった列があります: memo')
 
-  // 5. そのまま測り直して, 言い切れる答えになる. 足した回数の限界は, 消せない所に 1 回と出る
+  // 5. そのまま測り直して, 言い切れる答えになる. 足した回数の限界は消せない所に 1 回と出る
   await expect(outcome).toContainText('測り直しました。言い切れるようになりました。', {
     timeout: 60_000,
   })
@@ -139,7 +139,7 @@ test('言い切れない答えの評価に, 後から集めた行を足して測
   expect(errors).toEqual([])
 })
 
-// 画像のフォルダでも, 同じ画面から足して測り直せることを確かめる. 表との違いは, 「件」で数えることと, 列や読み込みの
+// 画像のフォルダでも, 同じ画面から足して測り直せることを確かめる. 表との違いは「件」で数えることと, 列や読み込みの
 // 設定の欄が無いこと
 test('言い切れない答えの評価に, 後から集めた画像のフォルダを足して測り直す', async ({ page }) => {
   test.setTimeout(600_000)
@@ -158,7 +158,7 @@ test('言い切れない答えの評価に, 後から集めた画像のフォル
   await place.fill(`${SAMPLE_DATA}/shapes_later`)
   await card.getByRole('button', { name: 'データを足して測り直す' }).click()
   const outcome = card.getByTestId('add-items-outcome')
-  // 40 枚は, 学習か評価に使ったものと同じ名前で中身が違うので, 保存し直したものかもしれないとして足さない
+  // 40 枚は学習か評価に使ったものと同じ名前で中身が違うので, 保存し直したものかもしれないとして足さない
   await expect(outcome).toContainText('評価に 80 件を足しました。', { timeout: 120_000 })
   await expect(outcome).toContainText('選んだデータの 120 件のうち、40 件は足していません。')
   await expect(outcome).toContainText('同じ場所と名前で中身の違うファイルがあります')

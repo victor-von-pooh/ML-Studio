@@ -459,7 +459,7 @@ function PartCard({
     </ul>
   )
   const done = isPartDone(progress)
-  // 4 つとも未着手の段は, 頭の文と最初にすること (その段の問題の設定を開く) だけを出し, 行は畳む
+  // 4 つとも未着手の段は頭の文と最初にすること (その段の問題の設定を開く) だけを出し, 行は畳む
   // (足りない物の文が 4 行並ぶと, どこから手を付けるかが埋もれるため)
   const unstarted = !done && isPartUnstarted(progress)
   return (
@@ -708,7 +708,7 @@ function ExperimentRow({
               {formatTime(item.startedAt)}
             </span>
             <span className="w-24 shrink-0 text-[15px]">{item.stateName}</span>
-            {/* モデルの定義の名前は, 実験が定義の場所を記録したときだけ出す */}
+            {/* モデルの定義の名前は実験が定義の場所を記録したときだけ出す */}
             <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
               {item.model ?? ''}
             </span>
@@ -1168,7 +1168,7 @@ function Ready({
   // 答えを確定するボタンは 1 つだけにする. 次にすることが別の画面 (推論の結果) を指す間は, 最新の結果に置く
   const boxed = answer !== null && (isLeading(answer.step) || step?.stage == null)
   const heldRows = held.found !== null && held.found.rows > 0 ? held.found : null
-  // 除けなかった理由は, 上の知らせに出していれば, 進み具合の行では繰り返さない
+  // 除けなかった理由は上の知らせに出していれば, 進み具合の行では繰り返さない
   const given = view.theme?.passed ?? null
   const passed = given && {
     ...given,

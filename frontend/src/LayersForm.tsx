@@ -161,7 +161,7 @@ function BundleField({
   if (usable.length === 0)
     return (
       <p role="status" className="text-[15px] text-ink-2">
-        ML-Studio で作ったモデルは、まだありません。
+        ML-Studio で作ったモデルはまだありません。
       </p>
     )
   return (
@@ -292,7 +292,7 @@ function ColumnField({
       {/* 名前は書いたとおりに探すので, 前後の空白だけが違うと見つからない */}
       {spacedName(names, value) !== null && (
         <p role="status" className="text-[15px] text-ink">
-          {`「${value.trim()}」は、データに書いてある名前と、前か後ろの空白だけが違います。候補から選ぶと、同じ名前になります。`}
+          {`「${value.trim()}」はデータに書いてある名前と、前か後ろの空白だけが違います。候補から選ぶと、同じ名前になります。`}
         </p>
       )}
     </>
@@ -443,11 +443,11 @@ export function LayersRequest({
           listed === undefined &&
           spacedName(names, target) === null && (
             <p role="status" className="text-[15px] text-ink">
-              {`「${target}」は、見つかった列の中にありません。名前が合っているかを確かめてください。`}
+              {`「${target}」は見つかった列の中にありません。名前が合っているかを確かめてください。`}
             </p>
           )}
         <ChoiceField
-          legend="当てたい答えは、種類か、数か"
+          legend="当てたい答えは種類か、数か"
           value={kind}
           options={[
             ['classes', '種類（例: 高いか低いか、話者の名前）'],
@@ -463,7 +463,7 @@ export function LayersRequest({
         />
         {kind === 'classes' && isNumericColumn(columns, target) && (
           <p role="status" className="text-[15px] text-ink">
-            {`「${target.trim()}」の初めの何行かは、どれも数です。大きさを当てたいなら、「数」を選んでください。数が種類の番号なら、このままで測れます。`}
+            {`「${target.trim()}」の初めの何行かはどれも数です。大きさを当てたいなら、「数」を選んでください。数が種類の番号なら、このままで測れます。`}
           </p>
         )}
         {kind !== null && metric !== null && (

@@ -73,7 +73,7 @@ function PlaceField({
   return (
     <fieldset aria-describedby={`${id}-note`} className="text-[15px]">
       <legend className="text-ink">
-        新しい方策を学習した環境は、前の環境と中身が違います。どちらの環境で比べますか。
+        新しい方策を学習した環境は前の環境と中身が違います。どちらの環境で比べますか。
       </legend>
       <div className="mt-2 flex flex-wrap gap-2">
         {PLACES.map(([place, label]) => (
@@ -108,7 +108,7 @@ function ResultView({ trials }: { trials: Trials }) {
         </p>
         <p className="mt-1 text-[15px] text-ink-2">
           {`${environment}で ${times}動かした結果です。`}
-          {rows.length > 1 && `始まりの状態は、${both}でも同じです。`}
+          {rows.length > 1 && `始まりの状態は${both}でも同じです。`}
         </p>
       </div>
       <table className="w-full text-[15px]">
@@ -154,7 +154,7 @@ const doneText = (trials: Trials): string =>
 function skippedText(asked: MeasureBody, compares: boolean, lost: boolean): string | null {
   const { kind, line } = asked
   if (compares) {
-    // 「どうなっているか」は, 比べなくても確定できる. 「使ってよいか」は, 比べられないときだけ確定できる
+    // 「どうなっているか」は比べなくても確定できる. 「使ってよいか」は比べられないときだけ確定できる
     const free = kind === 'describe' || (lost && kind === 'usable')
     return free ? '比べずに確定すると、そのことが限界に残ります。' : null
   }
@@ -163,7 +163,7 @@ function skippedText(asked: MeasureBody, compares: boolean, lost: boolean): stri
     return '動かさずに確定すると、線に届いているかを確かめていないことが限界に残ります。'
   return lost
     ? null
-    : '使ってよい線は、動かす前に書いてください。結果を見た後に書くと、そのことが限界に残ります。'
+    : '使ってよい線は動かす前に書いてください。結果を見た後に書くと、そのことが限界に残ります。'
 }
 
 /** 方策を環境で動かして答える欄 (環境を確かめる前, 動いている間, 止まったとき, 動かし終えたとき) */
@@ -192,7 +192,7 @@ export function TrialsCard({
   const texts = compares ? PAIRED : SINGLE
   const needed = compares ? asked.kind !== 'describe' : asked.kind === 'usable'
   const lost = trials?.state === 'none' && failure === null
-  // 1 つ目の問いの「使ってよいか」は, 動いている間と, 様子を読めない間は確定できない
+  // 1 つ目の問いの「使ってよいか」は動いている間と, 様子を読めない間は確定できない
   const held = failure !== null || trials?.state === 'unread' || isMoving(trials)
   const skipping = !compares && needed && held ? null : skippedText(asked, compares, lost)
   const skipped = skipping !== null && <p className="text-[15px] text-ink-2">{skipping}</p>
@@ -250,7 +250,7 @@ export function TrialsCard({
       ? `前の方策と新しい方策を、${environment}で ${episodes} 回ずつ動かして`
       : `${environment}で ${episodes} 回動かして`
     const aim = compares
-      ? '比べます。始まりの状態は、どちらの方策でも同じです。'
+      ? '比べます。始まりの状態はどちらの方策でも同じです。'
       : asked.line === null || !needed
         ? '、値と幅を調べます。'
         : '、使ってよい線と比べます。'
@@ -347,7 +347,7 @@ export function TrialsCard({
   return (
     <Card title={texts.title}>
       {source.reverted && <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>}
-      {/* 断られた理由は, 読み直した様子にも出ていれば繰り返さない */}
+      {/* 断られた理由は読み直した様子にも出ていれば繰り返さない */}
       {refused !== null && refused !== reason && (
         <p role="alert" className="text-[15px] font-medium text-critical-text">
           {refused}

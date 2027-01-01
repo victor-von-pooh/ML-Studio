@@ -364,7 +364,7 @@ function StageNav({
           const waiting = isWaiting(progress, item.key)
           const shown = waiting ? 'none' : mark?.state
           const summary = waiting ? '' : (mark?.summary ?? '')
-          // 古い段階より後ろの済みの段階は, 古いと言い切らずに薄く出す (読み上げでは状態の文字の後に足す)
+          // 古い段階より後ろの済みの段階は古いと言い切らずに薄く出す (読み上げでは状態の文字の後に足す)
           const dimDone = afterStale(item.key)
           // 点は色だけに頼らず, 状態の文字を読み上げ用にリンクの名前に含める (次にする段階は文字も足す)
           // 推論の段階には最新の推論の結果の良し悪しも足す (丸の点は色と記号なので, 文字でも伝える)
@@ -405,7 +405,7 @@ function StageNav({
                 aria-current={isCurrent ? 'step' : undefined}
                 aria-describedby={described.length > 0 ? described.join(' ') : undefined}
                 // 状態の理由は常には出さず, ホバーで見せる (読み上げでは説明として読む).
-                // 薄く出す済みの段階は, 理由の後ろに古いかもしれないことも足す
+                // 薄く出す済みの段階は理由の後ろに古いかもしれないことも足す
                 // 推論の段階は最新の結果の良し悪しも足す
                 title={hint || undefined}
                 data-state={mark?.state}
@@ -500,7 +500,7 @@ function NextStepTitle({
   // 全ての段階が済んだときは, 本文を題にする
   if (target === null) return <>{step.detail}</>
   if (here) {
-    // 既定の「<段階の名前>を開く」は, その段階にいれば開く必要が無いので言い換える
+    // 既定の「<段階の名前>を開く」はその段階にいれば開く必要が無いので言い換える
     if (!step.opens) return <>この画面で、{step.label}</>
     return step.running ? (
       <>この画面で、{labelOf(target)}の進みを見る</>
@@ -559,7 +559,7 @@ function NextStepBar({
   const after = answer?.step.answered && !answer.step.borrows ? answer : null
   // 行き先の段階の頭でよい既定 (path が null) は, その段階にいればどこでも出さない
   // (段階の中で作業している所から頭へ戻さないため). 段階の中の行き先は同じ経路にいるときだけ出さない.
-  // 段階の外を指す行き先は段階の頭とみなす. 別の段の段階は, 同じ段階にいても別の場所とみなす
+  // 段階の外を指す行き先は段階の頭とみなす. 別の段の段階は同じ段階にいても別の場所とみなす
   const target = step.stage
   const path = target === null ? null : safeStagePath(target, step.path)
   const shownPart = stepPartOf(step)
@@ -830,7 +830,7 @@ export function Shell() {
   // その段に合わせる (読み方を変えた直後に, 次にすることは 2 段目「傘」の話なのに, 段階の並びが 1 段目の
   // 済み・古いの表示を出さないため). 比べるのは段と段階だけにする (題と本文は「動いています。」の後ろの
   // 進みのように替わりやすく, 替わるたびに合わせると, 使う人が欄で選んだ段を引き戻すため). 開いた直後と,
-  // 使う人が欄で段を選び直した後は, 段か段階が替わるまで触らない. 問題の設定の段階の画面は段を替えても
+  // 使う人が欄で段を選び直した後は段か段階が替わるまで触らない. 問題の設定の段階の画面は段を替えても
   // 作り直さないので, 答えている途中の状態は消えない. 他の段階の画面は段を替えると作り直すので, 見ている
   // 画面を替えないよう合わせない
   const stepKey = step === null ? null : `${stepPart ?? ''}\u0000${step.stage ?? ''}`
@@ -864,7 +864,7 @@ export function Shell() {
   // 推論の段階で結果の画面を開いたら, 段の欄をその結果が答えを出す段に合わせる.
   // 結果の URL を直接開いたときに 2 段目の結果なのに 1 段目を出すと, どの段の結果か分からなくなる.
   // 段階の並びから違う段の画面へ移ることもある.
-  // 合わせるのは, その URL に初めて来たときの 1 回だけにする. 次の URL は合わせない URL に入れる.
+  // 合わせるのはその URL に初めて来たときの 1 回だけにする. 次の URL は合わせない URL に入れる.
   // - 合わせた URL
   // - 使う人が段の欄を触った URL
   // - ブラウザの戻る, 進むで移った, 段の入った URL (URL の段を使うため)
@@ -1308,7 +1308,7 @@ export function Shell() {
                       location.stage === 'infer'
                         ? []
                         : [part]),
-                      // データを替えた後は, 前のデータを出したままにしないよう作り直す
+                      // データを替えた後は前のデータを出したままにしないよう作り直す
                       held.times,
                     ].join('\u0000')}
                   >

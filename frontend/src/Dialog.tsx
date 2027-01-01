@@ -61,7 +61,7 @@ export function Dialog({
       aria-labelledby={titleId}
       data-testid={testId}
       onCancel={(event) => {
-        // 閉じるかどうかは, 開いた側が決める
+        // 閉じるかどうかは開いた側が決める
         event.preventDefault()
         onCancel()
       }}

@@ -301,7 +301,7 @@ describe('画面の案内の手順の流れ', () => {
     } finally {
       delete (window as unknown as Record<string, unknown>)[GUIDE_TRACE]
     }
-    // 続けた後は, 初めの文 (0) を出さずに 1 から出す
+    // 続けた後は初めの文 (0) を出さずに 1 から出す
     expect(seen).not.toContain(0)
     expect(result.current.line).toBe(2)
     expect(log.find((entry) => entry.kind === 'step')?.text).toBe('二つ目。')
@@ -361,7 +361,7 @@ describe('画面の案内の手順の流れ', () => {
     expect(result.current.phase).toBe('done')
   })
 
-  it('触って止めるのは, アプリが画面を操作している間に, 吹き出しの外を使う人が触ったときだけ', () => {
+  it('触って止めるのはアプリが画面を操作している間に, 吹き出しの外を使う人が触ったときだけ', () => {
     vi.spyOn(guideEvents, 'byUser').mockReturnValue(true)
     const bubble = document.createElement('div')
     bubble.setAttribute('data-tutorial-guide', '')
@@ -417,7 +417,7 @@ describe('画面の案内の手順の流れ', () => {
     expect(clicked).not.toHaveBeenCalled()
   })
 
-  it('文が 1 つの手順は, 文を出しておく時間を待たずに「次へ」を押せる', async () => {
+  it('文が 1 つの手順は文を出しておく時間を待たずに「次へ」を押せる', async () => {
     vi.useFakeTimers()
     const steps = [recorder(['長い文を読んでから次へ進む手順の文です。'], async () => {})]
     const { result } = renderHook(() => useGuide(steps))
@@ -428,7 +428,7 @@ describe('画面の案内の手順の流れ', () => {
     expect(result.current.phase).toBe('done')
   })
 
-  it('文ごとに光らせる所を決めた手順は, 吹き出しに出している文の所を光らせ, 文を替えるときに一緒に替える', async () => {
+  it('文ごとに光らせる所を決めた手順は吹き出しに出している文の所を光らせ, 文を替えるときに一緒に替える', async () => {
     vi.useFakeTimers()
     const bar = boxed(document.createElement('header'), 10)
     const panel = boxed(document.createElement('aside'), 300)
@@ -473,7 +473,7 @@ describe('画面の案内の手順の流れ', () => {
     })
     expect(result.current.phase).toBe('ready')
     expect(result.current.currentTarget()).toBe(panel)
-    // 次の手順は, 最初の文の所 (光らせる所が無い) から始める
+    // 次の手順は最初の文の所 (光らせる所が無い) から始める
     act(() => result.current.next())
     expect(result.current.currentTarget()).toBeNull()
     await act(async () => {
@@ -594,7 +594,7 @@ describe('画面の案内の手順の流れ', () => {
       waited: '最後の待つ文。',
       line: 0,
     })
-    // 次の文は, 最後の待つ文を出しておく時間が過ぎてから出す (待つ前の文の時間をもう一度取らない)
+    // 次の文は最後の待つ文を出しておく時間が過ぎてから出す (待つ前の文の時間をもう一度取らない)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(once - 1_000 - 300)
     })
@@ -644,7 +644,7 @@ describe('画面の案内の手順の流れ', () => {
     expect(log.filter((entry) => entry.kind === 'ask')).toEqual([])
   })
 
-  it('押す所と一緒に出す文は, 前の文を出し終えてから, 押す所を光らせて出す', async () => {
+  it('押す所と一緒に出す文は前の文を出し終えてから, 押す所を光らせて出す', async () => {
     vi.useFakeTimers()
     const first = boxed(document.createElement('button'), 100)
     const second = boxed(document.createElement('button'), 500)
@@ -666,7 +666,7 @@ describe('画面の案内の手順の流れ', () => {
     const { result } = renderHook(() => useGuide(steps))
     act(() => result.current.start())
     const once = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
-    // 既に出している文の押す所は, すぐ光らせる
+    // 既に出している文の押す所はすぐ光らせる
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100)
     })
@@ -698,7 +698,7 @@ describe('画面の案内の手順の流れ', () => {
     expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
-  it('画面が読み直していて押せないボタンは, 押せるようになるのを待ってから 1 回だけ押す', async () => {
+  it('画面が読み直していて押せないボタンは押せるようになるのを待ってから 1 回だけ押す', async () => {
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
     const button = boxed(document.createElement('button'))
     button.textContent = '学習のプロジェクトへ書き出す'
@@ -1309,7 +1309,7 @@ describe('画面の案内の手順の流れ', () => {
       return { last, coming }
     }
 
-    it('押して終えた手順の後は, 次の手順で押す所を光らせ, 「次へ」の後もそこから始める', async () => {
+    it('押して終えた手順の後は次の手順で押す所を光らせ, 「次へ」の後もそこから始める', async () => {
       ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
       const { last, coming } = place()
       const steps = [
@@ -1327,7 +1327,7 @@ describe('画面の案内の手順の流れ', () => {
       act(() => result.current.start())
       await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
       expect(result.current.currentTarget()).toBe(coming)
-      // 「次へ」の後は, 前の手順で押した所へ戻らずに, 次の手順の光らせる所から始める
+      // 「次へ」の後は前の手順で押した所へ戻らずに, 次の手順の光らせる所から始める
       act(() => result.current.next())
       expect(result.current.currentTarget()).toBe(coming)
       await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
@@ -1418,7 +1418,7 @@ describe('画面の案内の手順の流れ', () => {
       expect(result.current.currentTarget()).toBe(last)
     })
 
-    it('読む所を指して終えた手順の後は, 読む所を光らせたままにする', async () => {
+    it('読む所を指して終えた手順の後は読む所を光らせたままにする', async () => {
       ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
       const { last, coming } = place()
       const card = boxed(document.createElement('section'), 250)
@@ -1463,7 +1463,7 @@ describe('画面の案内の手順の流れ', () => {
       expect(result.current.currentTarget()).toBe(last)
     })
 
-    it('開いているダイアログの外にある所は, 次の手順で押す所でも光らせない', async () => {
+    it('開いているダイアログの外にある所は次の手順で押す所でも光らせない', async () => {
       ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
       const { coming } = place()
       const dialog = document.createElement('dialog')

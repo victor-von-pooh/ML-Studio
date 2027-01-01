@@ -71,7 +71,7 @@ export const startErrors = (form: StartForm): Partial<StartForm> => ({
   ...(form.text.trim() === '' ? { text: '最初の問いを書いてください。' } : {}),
 })
 
-/** 送る内容を組む (最初の問いは, 問題が無くても答えられる「どうなっているか」にする) */
+/** 送る内容を組む (最初の問いは問題が無くても答えられる「どうなっているか」にする) */
 export const startBody = ({ goal, scope, text }: StartForm) => ({
   goal: goal.trim(),
   scope: scope.trim() === '' ? null : scope.trim(),

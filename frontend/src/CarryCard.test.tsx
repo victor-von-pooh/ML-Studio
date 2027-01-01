@@ -81,7 +81,7 @@ it('答えに合うほうを先に選び, 答えを替えると一緒に替わ�
   const confirm = await open(measuringOf())
   expect(radio('新しいモデル')).toBeChecked()
   expect(card().getByRole('group')).toHaveAccessibleDescription(
-    '前のモデルは、問題「前の需要」で作ったモデルです。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。',
+    '前のモデルは問題「前の需要」で作ったモデルです。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。',
   )
   expect(nextLead()).toHaveTextContent(
     '今の問題の設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）を引き継いだ問題を作ります',
@@ -112,7 +112,7 @@ it('違うと思えば替えられ, その後に答えを替えても, 選んだ
 
 describe('次の問いの測り方を替えたとき', () => {
   const PARTS = '設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）'
-  const START = `次の問いは、選んだモデルを作った問題の${PARTS}から始め`
+  const START = `次の問いは選んだモデルを作った問題の${PARTS}から始め`
   const pickMeasure = (name: string) => {
     fireEvent.change(screen.getByRole('textbox', { name: '次の問い' }), { target: { value: '次' } })
     const change = screen.queryByRole('button', { name: '測り方を替える' })
@@ -143,7 +143,7 @@ describe('次の問いの測り方を替えたとき', () => {
         '次の問いは「来る人の数」の評価に戻すので、ここで選んだモデルは使わずに、2 つ目の問いのモデルと比べます。',
       ),
     ).toBeInTheDocument()
-    // 選んだモデルは, 答えの記録には残る
+    // 選んだモデルは答えの記録には残る
     fireEvent.click(radio('前のモデル'))
     expect(await confirm('確定して次の問いへ進む')).toMatchObject({
       conclusion: { carries: 'previous' },

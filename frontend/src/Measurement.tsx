@@ -99,10 +99,10 @@ function ReportView({ report }: { report: Report }) {
 }
 
 /**
- * 測っている間に出す文 (1 つ目の問いは, 開いたときに行を取り分けるので, まだ行の数が分からないことがある)
+ * 測っている間に出す文 (1 つ目の問いは開いたときに行を取り分けるので, まだ行の数が分からないことがある)
  *
  * @param source - 画面の元の値
- * @param lined - モデルを並べた表をもう出しているか (選び直した後は, 前に測った値を使うので長くは待たない)
+ * @param lined - モデルを並べた表をもう出しているか (選び直した後は前に測った値を使うので長くは待たない)
  */
 function runningText(source: AnswerSource, lined: boolean): string {
   const { compares, period, rows, unit, models } = source
@@ -199,7 +199,7 @@ export function MeasuredCard({
               onOpenProblem={onOpenProblem}
             />
           )}
-          {/* 前のモデルとの「どれにするか」は, 比べられなければ言い切れない. ただし, 直せることが無い
+          {/* 前のモデルとの「どれにするか」は比べられなければ言い切れない. ただし, 直せることが無い
               問題では, 推論の結果の判定で答えられる (言い切れない理由が付かない) */}
           {failure === null &&
             !(
@@ -211,7 +211,7 @@ export function MeasuredCard({
               <p>
                 {separable
                   ? '学習し直さないなら、答えは推論の結果の判定から決めてください。'
-                  : '答えは、推論の結果の判定から決めてください。'}
+                  : '答えは推論の結果の判定から決めてください。'}
               </p>
             )}
           {/* 学習し直すまでは, 測り直しても同じ理由になる */}

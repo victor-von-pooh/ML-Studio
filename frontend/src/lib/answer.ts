@@ -218,7 +218,7 @@ export interface Lent {
   count: number
 }
 
-/** 選べる測る項目 (`note` は, 選んだときに添える文) */
+/** 選べる測る項目 (`note` は選んだときに添える文) */
 export interface MetricChoice extends Omit<Metric, 'positive'> {
   label: string
   note: string | null
@@ -243,7 +243,7 @@ export interface AnswerSource extends AnswerParts {
   chosen?: string
   /** 答えを確定した後に, 新しい推論の結果が出たか */
   renewed: boolean
-  /** 評価用の行で測ってから答えるか (真なら, 答えの下書きと選べる答えは, 測り終えるまで空) */
+  /** 評価用の行で測ってから答えるか (真なら, 答えの下書きと選べる答えは測り終えるまで空) */
   measures: boolean
   /** そのうち, 測る代わりに, 2 つのモデルが作ったものを人が見比べて答える問いか */
   sided: boolean
@@ -251,7 +251,7 @@ export interface AnswerSource extends AnswerParts {
   way: Ways | null
   /** そのうち, 方策を環境で動かして答える問いか (2 つ目からの問いでは, 前の方策も同じ環境で動かす) */
   trial: boolean
-  /** 強化学習で学習した方策の問題か (答えの元は, 推論の結果でなく学習した実験になる) */
+  /** 強化学習で学習した方策の問題か (答えの元は推論の結果でなく学習した実験になる) */
   policy: boolean
   /** 学習した環境をテーマに残すことの文 (テーマに付いていない方策の問題だけ. ほかは null) */
   environment: string | null
@@ -297,7 +297,7 @@ export interface AnswerSource extends AnswerParts {
   metrics: MetricChoice[]
 }
 
-/** 測った結果から答えを求めるときに送る, 書きかけの問い (`evaluation` は, 何で測るかがまだ決まっていないときだけ送る) */
+/** 測った結果から答えを求めるときに送る, 書きかけの問い (`evaluation` は何で測るかがまだ決まっていないときだけ送る) */
 export interface MeasureBody {
   kind: QuestionKind
   line: number | null
@@ -311,7 +311,7 @@ export interface MeasureBody {
 export interface Answered {
   theme: Theme
   question: string
-  /** `borrows` は, 次の問いに, 選んだモデルを作り直さずに答えられるか */
+  /** `borrows` は次の問いに, 選んだモデルを作り直さずに答えられるか */
   next: { question: string; problem: string | null; borrows?: boolean } | null
   failure: string | null
 }
@@ -448,7 +448,7 @@ function writtenEvaluation(source: AnswerSource, form: AnswerForm): EvaluationIn
   }
 }
 
-/** 測った結果から答えを求めるときに送る内容を作る (数になっていない線と範囲は, 無いものとして送る) */
+/** 測った結果から答えを求めるときに送る内容を作る (数になっていない線と範囲は無いものとして送る) */
 export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody => ({
   kind: form.kind,
   line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : null,
@@ -617,7 +617,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
-    // 人が書いた数と, 層ごとに測った数は, 推論の結果が新しくなっても正しいので, 前の答えの文を使わないときも残す
+    // 人が書いた数と, 層ごとに測った数は推論の結果が新しくなっても正しいので, 前の答えの文を使わないときも残す
     tables: tablesOf(previousOf(source)?.evidence ?? []).map(answerTableOf),
     layers: EMPTY_LAYERS_DRAFT,
     limits:
@@ -700,9 +700,9 @@ export const withSeen = (source: AnswerSource, draft: AnswerDraft): AnswerDraft 
 })
 
 /**
- * 下書きに, 使う人が触った欄を重ねる. 前の結果か下書きを見て選んだ答えは, 選び直してもらうために外す.
- * 引き継ぐモデルは, 新しいモデルが替わったときだけ外す (線を直しただけで, 選んだものが戻らないように).
- * 答えを確定した問いの問い方は, その答えを見て選び直したものだけを使う (確定する前に選んだものが残っていても使わない)
+ * 下書きに, 使う人が触った欄を重ねる. 前の結果か下書きを見て選んだ答えは選び直してもらうために外す.
+ * 引き継ぐモデルは新しいモデルが替わったときだけ外す (線を直しただけで, 選んだものが戻らないように).
+ * 答えを確定した問いの問い方はその答えを見て選び直したものだけを使う (確定する前に選んだものが残っていても使わない)
  *
  * @param source - 画面の元の値
  * @param draft - 書きかけ
@@ -730,7 +730,7 @@ export const ownLimits = (draft: AnswerDraft): string[] =>
   )
 
 /** 結果を見てから線を決めたことを, 限界に残す文 */
-export const LATE_LINE = '使ってよい線は、測った結果を見てから決めました。'
+export const LATE_LINE = '使ってよい線は測った結果を見てから決めました。'
 
 /** 何で測るかの呼び方 (「で測る」と続く形) */
 export const groundOf = ({ period, unit }: AnswerSource): string =>
@@ -822,7 +822,7 @@ export function withLineNotes(source: AnswerSource, draft: AnswerDraft): AnswerS
 }
 
 /**
- * 欄を直した書きかけを作る. 結果を見て書く欄は, 今見ているものを一緒に残す
+ * 欄を直した書きかけを作る. 結果を見て書く欄は今見ているものを一緒に残す
  *
  * @param source - 画面の元の値
  * @param draft - 書きかけ
@@ -912,7 +912,7 @@ export function evidenceOf(
   })
 }
 
-/** 選んでいる答え (選べない答えと, 線が要るのに無い「使ってよい」は, 選んでいないものとする) */
+/** 選んでいる答え (選べない答えと, 線が要るのに無い「使ってよい」は選んでいないものとする) */
 export function verdictOf(source: AnswerSource, form: AnswerForm): AnswerVerdict | null {
   if (form.kind !== 'usable' || form.verdict === null) return null
   if (!source.verdicts.includes(form.verdict)) return null
@@ -987,7 +987,7 @@ function askedBody(source: AnswerSource, form: AnswerForm) {
   return {
     text: form.text.trim(),
     kind: form.kind,
-    // 欄を出していない項目は, 前に決めた値のまま送る
+    // 欄を出していない項目は前に決めた値のまま送る
     line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : (lined?.line ?? null),
     margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : (same?.margin ?? null),
     compare: form.kind === 'choose' ? linesOf(form.compare) : (same?.compare ?? []),
@@ -1068,7 +1068,7 @@ const conclusionBody = (source: AnswerSource, form: AnswerForm) => ({
 /**
  * 前に確定した答えから何も変えていないか (次の問いだけを足せばよいか)
  *
- * 見直しが必要な答えは, 文を変えなくても, 今の問いと評価で確定し直したことを残すので偽
+ * 見直しが必要な答えは文を変えなくても, 今の問いと評価で確定し直したことを残すので偽
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -1110,7 +1110,7 @@ export const startOf = (source: AnswerSource, form: AnswerForm): PreviousModel |
  * @param form - 欄の値
  */
 export function farStartOf(source: AnswerSource, form: AnswerForm): AnswerSource['origin'] {
-  // 作り直さずに測ったモデルは, この問題のものではないので, 作った問題から続ける
+  // 作り直さずに測ったモデルはこの問題のものではないので, 作った問題から続ける
   if (source.lent !== null) return source.lent.problem
   const kind = source.policy ? 'experiment' : 'result'
   const made =
@@ -1149,7 +1149,7 @@ export function carryText(source: AnswerSource, form: AnswerForm): string {
     return `次の問いでは、選んだ${thing}を作り直さずに使います。`
   if (source.theme !== null && back !== null)
     return `次の問いは${evaluationNameOf(source.theme, back.choice)}に戻すので、ここで選んだ${thing}は使わずに、${comparedText(source.theme, back.compares_with)}`
-  const start = `次の問いは、選んだ${thing}を${made}問題の${passed}から始め`
+  const start = `次の問いは選んだ${thing}を${made}問題の${passed}から始め`
   return nextMeasureOf(form) === null ? `${start}て、選んだ${thing}と比べます。` : `${start}ます。`
 }
 
@@ -1219,8 +1219,8 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
 /**
  * 送る内容を組む
  *
- * まだテーマが無ければ目指すことを, あれば見ていたテーマのバージョンを入れる. 評価は, 何で測るかがまだ決まって
- * いなければ入れる. 次の問いの線と, 気にしない差の範囲は, 同じ項目で測るなら, この問いで決めたものを引き継ぐ (次の答えを書くときに直せる)
+ * まだテーマが無ければ目指すことを, あれば見ていたテーマのバージョンを入れる. 評価は何で測るかがまだ決まって
+ * いなければ入れる. 次の問いの線と, 気にしない差の範囲は同じ項目で測るなら, この問いで決めたものを引き継ぐ (次の答えを書くときに直せる)
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -1286,7 +1286,7 @@ export const answerValues = (
  *
  * @param sent - 送った限界
  * @param latest - 今の答え
- * @param read - 送ったときに, 名前の表を読めていたか. 読めていないと, 数の表について必ず残す文は, 保存する側が
+ * @param read - 送ったときに, 名前の表を読めていたか. 読めていないと, 数の表について必ず残す文は保存する側が
  *   頭に足している
  */
 export const isKeptLimits = (sent: string[], latest: Conclusion, read: boolean): boolean =>
@@ -1380,7 +1380,7 @@ export function sourceChanges(
   if (sent.previous !== null) changes.push(...previousChanges(sent, now))
   if (before.theme?.revision === now.theme?.revision) return changes
   changes.push(...themeChanges(before.theme, now.theme, now.question, names))
-  // 前のテーマに無い値は, 送った値から替わる所を出す
+  // 前のテーマに無い値は送った値から替わる所を出す
   const question = askedOf(now)
   if (question !== null && before.theme === null)
     changes.push(...questionChanges(sent.question, question, names))

@@ -185,10 +185,10 @@ export function LayersChart({
       <legend className="mb-1 font-bold text-ink">答えに使う層</legend>
       <p id={`${id}-note`} className="text-[13px] text-ink-2">
         {`${better === 'higher' ? '右' : '左'}にあるほど、${telling ? '答えをよく当てられた' : 'この項目の値が良い'}層です。`}
-        <span className="sr-only">図の値は、それぞれの層の読み上げと、下の数の表で読めます。</span>
+        <span className="sr-only">図の値はそれぞれの層の読み上げと、下の数の表で読めます。</span>
       </p>
       <ul className="mt-2 flex flex-col gap-1 text-[13px] text-ink-2">
-        <Key text="測ったモデルの層。横の線は、値が動きうる範囲（90% 信頼区間）です。">
+        <Key text="測ったモデルの層。横の線は値が動きうる範囲（90% 信頼区間）です。">
           <line
             x1={1}
             x2={27}

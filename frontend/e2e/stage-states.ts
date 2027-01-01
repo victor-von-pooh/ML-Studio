@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test'
 import { STAGES } from '../src/stages.ts'
 
 // 何もしていない段階を「済み」と出さないことの確認 (studio.spec.ts と journey-states.spec.ts で使う).
-// 「済み」は, ユーザーがその段階ですることを終え, 結果が残っているときだけ出す.
+// 「済み」はユーザーがその段階ですることを終え, 結果が残っているときだけ出す.
 
 /**
  * 段階の並びで, 段階の状態が「済み」でないことを確認する. 進捗は読み直されるので, 状態が 2 回続けて

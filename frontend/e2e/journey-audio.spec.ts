@@ -241,7 +241,7 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//, { timeout: 30_000 })
   // 判定のカードが出て, 灰でない. 一部の微調整の分類なので, 既製の特徴の上に頭だけ学習したモデルも
   // 比べる相手になる. 赤と黄の見出しは色を決めた相手しか言わないので, 比べた相手を全て並べる本文
-  // (「この判定は、…とだけ比べています。」) で確かめる
+  // (「この判定は…とだけ比べています。」) で確かめる
   const verdict = verdictCard(page)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)

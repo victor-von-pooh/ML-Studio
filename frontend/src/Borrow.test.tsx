@@ -219,7 +219,7 @@ describe('前の問いで選んだモデルで答える', () => {
     expect(actions.onOpenProblem).toHaveBeenLastCalledWith('444444444444')
     fireEvent.click(within(card).getByRole('link', { name: 'モデルを作り直す' }))
     expect(actions.onOpenProblem).toHaveBeenLastCalledWith()
-    // 次の問題は, 今の問題でなく, モデルを作った問題から始まる
+    // 次の問題は今の問題でなく, モデルを作った問題から始まる
     write('次の問い', '列をもっと足すと良くなるか')
     expect(screen.getByRole('group', { name: '次の問いの進め方' })).toHaveAccessibleDescription(
       /^選んだモデルを作った問題「列を足す」/,

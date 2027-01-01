@@ -210,7 +210,7 @@ function EvidenceRow({
         <a
           href={stagePathUrl(stage, path, item.problem)}
           onClick={(event) => {
-            // 別の問題の根拠は, ブラウザの移動に任せる (この画面が開いているのは今の問題のため)
+            // 別の問題の根拠はブラウザの移動に任せる (この画面が開いているのは今の問題のため)
             if (item.problem === project) plainClick(event, () => onOpenStage(stage, path))
           }}
           className={`shrink-0 ${LINK}`}
@@ -288,7 +288,7 @@ function VerdictFields({
   const metric = evaluationOf(source).metric
   const nameVerdict = (value: AnswerVerdict) => nameOf(names?.answer_verdicts, value)
   const limited = verdicts.length < ANSWER_VERDICTS.length
-  // 選べる項目から選んだか. 選んだ項目は, 良い向きも決まっている
+  // 選べる項目から選んだか. 選んだ項目は良い向きも決まっている
   const chosen = source.metrics.find((item) => item.name === form.metric)
   const positive = positiveOf(source, form)
   // 次の問いも, この問いと同じ測り方か
@@ -307,7 +307,7 @@ function VerdictFields({
       ? '次の問いにも、この線を引き継ぎます。'
       : null
     : needsLine && verdicts.includes('good')
-      ? `「${nameVerdict('good')}」は、線を決めると選べます。`
+      ? `「${nameVerdict('good')}」は線を決めると選べます。`
       : !needsLine && limited && verdicts.includes('unclear')
         ? `線を決めると、「${nameVerdict('good')}」と言えるかを確かめます。`
         : null
@@ -338,7 +338,7 @@ function VerdictFields({
           )}
           {verdict === 'good' && needsLine && result?.level === 'good' && (
             <p role="status" className="mt-1.5 text-[13px] text-ink-2">
-              線に届いているかは、まだ自動では確かめていません。推論の結果の数と見比べて決めてください。
+              線に届いているかはまだ自動では確かめていません。推論の結果の数と見比べて決めてください。
             </p>
           )}
           {errors.verdict && (
@@ -441,8 +441,8 @@ function ClassField({
 
 /** 差が無いとみなす範囲の, 測る項目ごとの例 */
 const MARGIN_EXAMPLES: Record<string, string> = {
-  accuracy: '例えば 0.01 は、100 件あたり 1 件の差です。',
-  success: '例えば 0.03 は、3 ポイントの差です。',
+  accuracy: '例えば 0.01 は 100 件あたり 1 件の差です。',
+  success: '例えば 0.03 は 3 ポイントの差です。',
 }
 
 /** 「どれにするか」で, 差が無いとみなす範囲の欄 */
@@ -528,7 +528,7 @@ function Undecided({
   onDescribe,
 }: {
   undecided: NonNullable<AnswerSource['undecided']>
-  /** 行を足せる問いなら, 足す前に出すもの (行を増やすかは, 上の囲みの目安に任せて, ここでは勧めない) */
+  /** 行を足せる問いなら, 足す前に出すもの (行を増やすかは上の囲みの目安に任せて, ここでは勧めない) */
   growth: Growth | null
   /** 足せたか分からない頼みがあり, 上の囲みが目安を隠しているか */
   open: boolean
@@ -544,7 +544,7 @@ function Undecided({
     <Alert title="まだ答えを確定できません。">
       <p>{`${undecided.reason}${growth === null ? undecided.next : growth.next}`}</p>
       {growth !== null && !open && (
-        <p>{`${nounOf(unit)}を足せば言い切れそうかは、上の「${addItemsTitle(unit)}」に出ています。`}</p>
+        <p>{`${nounOf(unit)}を足せば言い切れそうかは上の「${addItemsTitle(unit)}」に出ています。`}</p>
       )}
       <p>
         {held
@@ -556,7 +556,7 @@ function Undecided({
       </button>
       {held && <p>替えずに次の問いを書けば、前に確定した答えのまま先へ進めます。</p>}
       <p className="text-[13px] text-ink-2">
-        ここに書いた文は、このブラウザに残ります。戻ってきたら続きから書けます。
+        ここに書いた文はこのブラウザに残ります。戻ってきたら続きから書けます。
       </p>
     </Alert>
   )
@@ -605,7 +605,7 @@ function OutdatedNotice({
           : `${when}選んだ答えは外しました。今の結果を見て選び直してください。`}
       </p>
       {draft !== '' && <p>{`今の結果からの下書きは「${draft}」です。`}</p>}
-      {limited && <p>自分で書いた限界は、新しい下書きに替えても残ります。</p>}
+      {limited && <p>自分で書いた限界は新しい下書きに替えても残ります。</p>}
       <div className="flex flex-wrap gap-2">
         {outdated.written && (
           <button type="button" onClick={onKeep} className={SECONDARY}>
@@ -670,7 +670,7 @@ export function AnswerPage({ project, ...actions }: { project: string } & Answer
 type Sending =
   | { status: 'idle' }
   | { status: 'busy' }
-  /** 断られたか, 届かなかった (`conflict` は, 今の記録と合わずに断られたか) */
+  /** 断られたか, 届かなかった (`conflict` は今の記録と合わずに断られたか) */
   | { status: 'failed'; message: string; conflict: boolean }
   /** 答えは確定したが, 次の問いの問題を作れなかった */
   | { status: 'half'; theme: string; message: string }
@@ -746,7 +746,7 @@ function Ready({
   const [draft, setDraft] = useState(() =>
     draftPicked(first, settleNext(first, readDraft(project))),
   )
-  // 測り終えた結果は, 欄の値を作る前に元の値へ重ねる. 測る内容に使う問い方と線は, 測った結果では替わらない
+  // 測り終えた結果は欄の値を作る前に元の値へ重ねる. 測る内容に使う問い方と線は測った結果では替わらない
   const measuring = useMeasured(project, loaded, formOf(loaded, draft))
   const source = withTableLimits(
     withLineNotes(withMeasured(loaded, measuring.measured), draft),
@@ -768,7 +768,7 @@ function Ready({
   const [sending, setSending] = useState<Sending>({ status: 'idle' })
   // ほかの画面で変わった所 (変わっていなければ空)
   const [changes, setChanges] = useState<string[]>([])
-  // 一度押した後は, 足りない欄を書きながら確かめられるようにする
+  // 一度押した後は足りない欄を書きながら確かめられるようにする
   const [checked, setChecked] = useState(false)
   const errors = checked ? formErrors(source, form, stale) : {}
   const layersId = useId()
@@ -876,7 +876,7 @@ function Ready({
     }
     writeDraft(project, left)
     const { theme, next, failure } = reply.body
-    // 選んだモデルを作り直さずに使う問題は, もう答えられる
+    // 選んだモデルを作り直さずに使う問題はもう答えられる
     if (next?.problem) (next.borrows ? onOpenAnswer : onNext)(next.problem)
     else if (failure !== null) setSending({ status: 'half', theme: theme.id, message: failure })
     else onOpenTheme(theme.id)
@@ -994,10 +994,10 @@ function Ready({
         </h1>
         <p className="mt-1 text-[15px] text-ink-2">
           {previous === null
-            ? `${draftOrigin(source)}直してから確定してください。確定した答えは、後から見返せます。`
+            ? `${draftOrigin(source)}直してから確定してください。確定した答えは後から見返せます。`
             : source.renewed
               ? `答えを確定した後に、${words.renewed}。${held ? '' : '答えを見直して確定しても、前の答えは残ります。'}`
-              : `この問いの答えは、もう確定しています。${held ? '' : '直して確定すると、前の答えも残ります。'}`}
+              : `この問いの答えはもう確定しています。${held ? '' : '直して確定すると、前の答えも残ります。'}`}
         </p>
       </header>
 
@@ -1054,7 +1054,7 @@ function Ready({
       {switched !== null && <p className="text-[15px] text-ink-2">{switched}</p>}
       {unsent.length > 0 && (
         <p className="text-[15px] text-ink-2">
-          {`${unsent.join('と、')}は、保存されていません。使うときは、上のテーマの画面で直してください。`}
+          {`${unsent.join('と、')}は保存されていません。使うときは、上のテーマの画面で直してください。`}
         </p>
       )}
 
@@ -1249,8 +1249,8 @@ function Ready({
           />
         )}
         {hasUnsentTables(form) && (
-          <Alert title="数の表は、このままでは残りません。">
-            <p>{`数の表を残せるのは、問い方が「${nameOf(names?.question_kinds, 'describe')}」の答えだけです。残したいときは、確定する前に問い方を戻してください。`}</p>
+          <Alert title="数の表はこのままでは残りません。">
+            <p>{`数の表を残せるのは問い方が「${nameOf(names?.question_kinds, 'describe')}」の答えだけです。残したいときは、確定する前に問い方を戻してください。`}</p>
           </Alert>
         )}
       </Card>
@@ -1415,7 +1415,7 @@ function Ready({
           <Alert tone="bad" title="確定できませんでした。">
             <p>{sending.message}</p>
             {sending.conflict && form.tables.some(isMeasured) && <BackToLayers id={layersId} />}
-            <p className="text-[13px] text-ink-2">書いた文は、このブラウザに残っています。</p>
+            <p className="text-[13px] text-ink-2">書いた文はこのブラウザに残っています。</p>
           </Alert>
         )}
         <Submit
@@ -1500,7 +1500,7 @@ function Submit({
       </div>
       {stuck !== null && !leaves && !held && (
         <p className="text-[15px] text-ink-2">
-          まだ答えを確定できません。足りないものは、上の「答え」に書いています。
+          まだ答えを確定できません。足りないものは上の「答え」に書いています。
         </p>
       )}
       {children}

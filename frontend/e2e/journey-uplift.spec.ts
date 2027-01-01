@@ -77,7 +77,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている
   await expect(page.getByText('介入の記録の要約', { exact: true })).toBeVisible()
-  // 処置群と対照群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
+  // 処置群と対照群の行の数は入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
   const [header, ...lines] = readFileSync(records, 'utf8').trim().split('\n')
   const treatmentAt = header!.split(',').indexOf('coupon')
   expect(treatmentAt).toBeGreaterThanOrEqual(0)
@@ -108,7 +108,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
       .getByText('ワンホットエンコード', { exact: true }),
   ).toHaveAttribute('title', 'one_hot')
   await expect(encodeHint).toHaveCount(0)
-  // 学習に使う列の数は, 置き換えた手順の保存を待ってから見る (開いた直後に雛形の手順が数えた列は,
+  // 学習に使う列の数は置き換えた手順の保存を待ってから見る (開いた直後に雛形の手順が数えた列は,
   // 置き換えた手順の保存が先に終わると, 見る前に替わるため). 手順は配った後に決まる列 used と
   // 顧客の ID の列を落とすので, 学習に使う列は age, visits と region の 3 つの値で, 合わせて 5 つ.
   // 削除の手順は列ごとに分かれていても, 1 つにまとまっていてもよい
@@ -214,7 +214,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(chooser.getByText(trial, { exact: true })).toBeVisible()
   await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(source).toHaveValue(trial)
-  // 配る数の上限は, 問題の値で推論できるので ② 調整する欄に入る
+  // 配る数の上限は問題の値で推論できるので ② 調整する欄に入る
   await openFold(page, /^調整する/)
   await expect(page.getByLabel(/^配る数の上限/)).toHaveValue(String(budget))
   await page.getByRole('button', { name: '推論する', exact: true }).click()
@@ -224,7 +224,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
   // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う
   const shown = { timeout: 30_000 }
-  // 効果の結果は, 結論のカードに配る件数を出し, 内訳と配る行と評価を ③ 詳しく見る欄の「詳しく」に畳む
+  // 効果の結果は結論のカードに配る件数を出し, 内訳と配る行と評価を ③ 詳しく見る欄の「詳しく」に畳む
   await expect(page.getByRole('region', { name: '結論', exact: true })).toContainText(
     /効果の高い [\d,]+ 件に配る|配る相手はいない/,
     shown,

@@ -20,7 +20,7 @@ import {
 
 // 研究の 5 つの問いを, 1 つのテーマで続けて通す: 公開の音声のモデルのどの層に声の高さが残るか → その層から組むと
 // 話し方 (質問か平叙か) を当てられるか → 新しいモデルは途中で高さを失っていないか → 高さの数を足すと良くなるか →
-// 使ってよいか. 確かめるのは, 選んだ層が次の問題に入ること, 評価用に取り分けた件が問い 2, 4, 5 で同じこと, 間に問い 3 を
+// 使ってよいか. 確かめるのは選んだ層が次の問題に入ること, 評価用に取り分けた件が問い 2, 4, 5 で同じこと, 間に問い 3 を
 // 挟んでも問い 2 のモデルが比べる相手に出ること, 問い 5 は問い 4 で選んだモデルをそのまま測り, 学習し直さずに答えられること,
 // 言い切れないときに後から集めた件を足せること, 前の答えを変えると次の問いに見直しの知らせが出ること. どの問いも画面だけで進める
 //
@@ -220,7 +220,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   const answer = first.getByRole('form', { name: 'この問いの答え' })
   await answer
     .getByRole('textbox', { name: '分かったこと' })
-    .fill('声の高さは、途中の層に残っている。')
+    .fill('声の高さは途中の層に残っている。')
   await answer.getByRole('textbox', { name: '次の問い' }).fill(names.build)
   await answer.getByRole('radio', { name: 'どれにするか' }).check()
   await answer
@@ -230,7 +230,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await expect(page).toHaveURL(/\/problem/, { timeout: 60_000 })
   const built = problemId(page)
 
-  // 2. 問い 2 の問題の設定. データと, 元にする公開のモデルと層は, 問い 1 の答えから入っている
+  // 2. 問い 2 の問題の設定. データと, 元にする公開のモデルと層は問い 1 の答えから入っている
   const main = page.getByRole('main')
   await page.getByRole('radio', { name: /^モデルや仕組みを作る/ }).check()
   await confirmText(
@@ -266,7 +266,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await exportAndGo(page, names.build, 'データの分析')
   await expect(page).toHaveURL(/\/data\//, { timeout: 60_000 })
 
-  // 3. 問い 2 のモデルを学習し, 評価用の件を取り分けて測り, 答えを確定する. 次の問いは, 問題を作らずに足す
+  // 3. 問い 2 のモデルを学習し, 評価用の件を取り分けて測り, 答えを確定する. 次の問いは問題を作らずに足す
   await learnAndInfer(page, await exportDataset(page), names.build, voices)
   await openAnswer(page)
   await expect(main).toContainText('モデルが学習に使っていない 45 件で測りました。', MEASURED)
@@ -284,7 +284,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await third.getByRole('combobox', { name: '作ったモデル' }).selectOption({ index: 1 })
   await measureLayers(third)
   await expect(third.getByTestId('layers-item').first()).toContainText(
-    'モデルが学習に使った 255 件は、除きました。',
+    'モデルが学習に使った 255 件は除きました。',
   )
   const next = third.getByRole('form', { name: 'この問いの答え' })
   await next
@@ -315,7 +315,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await expect(page).toHaveURL(/\/data\/sources\/[^/]+/, { timeout: 60_000 })
   expect(readsMaterials(names.pitch)).toBe(false)
 
-  // 6. 声の高さの列を, 音声の横の材料として足す. 前に書き出した学習のコードは, 足した材料を使わないと知らせる
+  // 6. 声の高さの列を, 音声の横の材料として足す. 前に書き出した学習のコードは足した材料を使わないと知らせる
   await openFold(page, /^調整する/)
   const materials = page.getByRole('region', { name: '書き出す材料' })
   await materials.getByRole('checkbox', { name: /^声の高さ/ }).check()
@@ -359,7 +359,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
     .getByRole('button', { name: /^op\.Concat/ })
     .first()
     .click()
-  // 選んでいた pitch は, 部品を置いたときにつながる
+  // 選んでいた pitch は部品を置いたときにつながる
   await page.getByLabel('xs に入力元を足す').selectOption({ label: 'norm (nn.BatchNorm1d)' })
   await page.locator('[data-id="head"]').click()
   const detail = page.getByRole('complementary', { name: '詳細' })
@@ -423,7 +423,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await decide.click()
   await expect(page).toHaveURL(theme, { timeout: 60_000 })
   await expect(questions).toHaveCount(5)
-  // 件を足した評価は, 足す前の評価とは別に残る
+  // 件を足した評価は足す前の評価とは別に残る
   const evaluation = (count: number) =>
     page.getByRole('listitem').filter({
       has: page.getByText(`${count} 件。次の問題には残りの 255 件を渡しました。`, { exact: true }),
@@ -445,7 +445,7 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await expect(main).toContainText('モデルが学習に使っていない 45 件で測りました。', MEASURED)
   await page
     .getByRole('textbox', { name: '分かったこと' })
-    .fill('組んだモデルは、多いほうをいつも答えるより当たる。')
+    .fill('組んだモデルは多いほうをいつも答えるより当たる。')
   await page.getByRole('button', { name: '確定する', exact: true }).click()
   await expect(page).toHaveURL(theme, { timeout: 60_000 })
   await expect(third).toContainText('前提にした 2 つ目の問いの答えが変わりました。', STAGE_SHOWN)

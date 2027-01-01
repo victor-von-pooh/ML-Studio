@@ -130,7 +130,7 @@ test('画像のフォルダの分類で次の問いへ進み, 前のモデルと
   )
   await expect(card).not.toContainText('行')
   await expect(card.getByRole('row', { name: /^新しいモデル \d/ })).toHaveCount(1)
-  // 前のモデルの値は, 1 つ目の問いに答えたときの値と同じ
+  // 前のモデルの値は 1 つ目の問いに答えたときの値と同じ
   await expect(card.getByRole('row', { name: new RegExp(`^前のモデル ${value}`) })).toHaveCount(1)
   expect(errors).toEqual([])
 })

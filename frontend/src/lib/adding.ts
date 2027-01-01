@@ -39,7 +39,7 @@ export interface Items {
   notes: string[]
 }
 
-/** 足す前に画面に出すもの (足す数の目安は, 時間がかかることがあるので別に頼む) */
+/** 足す前に画面に出すもの (足す数の目安は時間がかかることがあるので別に頼む) */
 export interface Growth {
   /** 言い切れない訳と, 行を増やすことのほかに次にすること (答えの囲みに出す) */
   next: string
@@ -75,7 +75,7 @@ export interface ItemsBody extends MeasureBody {
   measurement: string | null
   revision: string | null
   /**
-   * 外れた行を足し直すなら, その行の `digest`. 中身がこの値と違うデータは, 言い切れていてもいなくても足さない (新しい
+   * 外れた行を足し直すなら, その行の `digest`. 中身がこの値と違うデータは言い切れていてもいなくても足さない (新しい
    * データなら null か, 無い)
    */
   left_digest?: string | null
@@ -103,7 +103,7 @@ export interface AddedItems {
   reason: string | null
   /**
    * 1 行も足せなかったときの, 選んだデータの様子. `gone` は見つからないか読めない, `other` は前に足したときと中身が
-   * 違う, `same` は中身が同じ (足せたか, 比べるものが無ければ null). 新しいデータは, 外れた行のある全てのデータと比べる
+   * 違う, `same` は中身が同じ (足せたか, 比べるものが無ければ null). 新しいデータは外れた行のある全てのデータと比べる
    */
   source: 'gone' | 'other' | 'same' | null
   /** 次に送るテーマのバージョン (テーマに付いていなければ null) */
@@ -158,7 +158,7 @@ export interface OptionField {
 /** 学習のときと同じ読み方にする選択肢 */
 const SAME: readonly [string, string] = ['', '学習のときと同じ']
 
-/** 表の読み方の設定 (欄の名前は, 名前の表の data_options から引く) */
+/** 表の読み方の設定 (欄の名前は名前の表の data_options から引く) */
 const TABLE_FIELDS: readonly Omit<OptionField, 'label'>[] = [
   {
     name: 'sep',
@@ -187,7 +187,7 @@ const PAIR_FIELDS: readonly OptionField[] = [
   },
 ]
 
-/** 読み込みの設定の欄の並び (フォルダは, 画像と領域の組でなければ, 決めることが無い) */
+/** 読み込みの設定の欄の並び (フォルダは画像と領域の組でなければ, 決めることが無い) */
 export function optionFields(
   unit: Unit,
   pair: boolean,
@@ -201,7 +201,7 @@ export function optionFields(
 /** 行を足す囲みの見出し (答えの囲みからも, この名前で指す) */
 export const addItemsTitle = (unit: Unit) => `${nounOf(unit)}を足して測り直す`
 
-/** 足す数の目安を求めている様子 (`stale` は, 見ていた結果が今のものでないと断られた, `failed` は返事が無い) */
+/** 足す数の目安を求めている様子 (`stale` は見ていた結果が今のものでないと断られた, `failed` は返事が無い) */
 export type Estimate = Needed | 'waiting' | 'stale' | 'failed'
 
 /**
@@ -209,7 +209,7 @@ export type Estimate = Needed | 'waiting' | 'stale' | 'failed'
  *
  * @param estimate - 目安か, 求めている様子
  * @param unit - データの数え方
- * @param margin - 気にしない差の範囲を決めてあるか (`open` は, 決めると言い切れることがある)
+ * @param margin - 気にしない差の範囲を決めてあるか (`open` は決めると言い切れることがある)
  */
 export function neededText(
   estimate: Estimate,
@@ -221,9 +221,9 @@ export function neededText(
   if (estimate === 'stale')
     return '見ていた結果が、変わっているかもしれません。新しい結果を読むと、足す数の目安も見積もります。'
   if (estimate !== 'failed' && estimate.rows !== null)
-    return `足す数の目安は、あと ${countText(estimate.rows, unit)}ほどです。足した${noun}でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。`
+    return `足す数の目安はあと ${countText(estimate.rows, unit)}ほどです。足した${noun}でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。`
   if (estimate === 'failed' || !estimate.small)
-    return `あとどれだけ足せば言い切れそうかは、見積もれませんでした。${noun}を足しても、言い切れないことがあります。`
+    return `あとどれだけ足せば言い切れそうかは見積もれませんでした。${noun}を足しても、言い切れないことがあります。`
   const enough = `今の${noun}の ${estimate.times} 倍に増やしても、言い切れない見込み`
   if (margin === 'decided') return `${enough}なので、足すことは勧めません。`
   if (margin === 'open')
@@ -324,7 +324,7 @@ export interface AddingFailure {
   /**
    * `held` は前に画面を離れたので返事を受け取っていない, `lost` は返事が無い (どちらも, 足せたか分からない), `changed` は
    * 見ていたものが変わっていた, `doubtful` は確かめ直す間に変わっていたので, 前の頼みで足したかが分からない, `refused`
-   * はほかの理由で断られた, `unread` は, 足し終えたか断られた後に, 新しい結果を読めない
+   * はほかの理由で断られた, `unread` は足し終えたか断られた後に, 新しい結果を読めない
    */
   kind: 'held' | 'lost' | 'changed' | 'doubtful' | 'refused' | 'unread'
   message: string
@@ -349,7 +349,7 @@ export interface Adding {
   doubtful: boolean
   /** 最後に送ったか, 残してあった頼み (無ければ null) */
   order: Order | null
-  /** 頼みを送る (`left` は, 前に足して外れた行があるか) */
+  /** 頼みを送る (`left` は前に足して外れた行があるか) */
   start: (order: Order, left: boolean) => void
   /** 足せたか分からない頼みを, もう一度送る */
   again: () => void
@@ -359,7 +359,7 @@ export interface Adding {
   refresh: () => void
 }
 
-/** 断られた理由の種類 (5xx は, 足し終えてから止まったことがあるので, 足せたか分からないものとする) */
+/** 断られた理由の種類 (5xx は足し終えてから止まったことがあるので, 足せたか分からないものとする) */
 const failureKind = (status: number | null, resent: boolean): AddingFailure['kind'] => {
   if (status === null || status >= 500) return 'lost'
   if (status !== 409) return 'refused'
@@ -434,7 +434,7 @@ export function useAdding(project: string, onReload: () => Promise<string | null
     }
     writeOrder(project, null)
     setState({ ...IDLE, order, outcome: reply.body })
-    // 前に足して外れた行は, もう全て評価にあると分かっただけでも, 外れているという知らせが消える. 前と違うデータを
+    // 前に足して外れた行はもう全て評価にあると分かっただけでも, 外れているという知らせが消える. 前と違うデータを
     // 選んでいたなら, 何も替わっていないので, 選び直せるようにそのまま残す
     const { added, revision } = reply.body
     const told = (left || resent) && !isMoved(reply.body)
