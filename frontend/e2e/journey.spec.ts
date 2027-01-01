@@ -687,7 +687,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       url: bundleUrl,
       listed: /^\/api\/infer\/bundles$/,
       listPath: '/infer',
-      text: '開いている推論パッケージは、選んだ問題のものではありません。',
+      text: '開いている推論パッケージは選んだ問題のものではありません。',
       button: '推論パッケージの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>

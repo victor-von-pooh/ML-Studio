@@ -251,7 +251,7 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   // 文は答え合わせの欄と理由の欄の両方に出るので, 出ていることだけを見る).
   // テスト用の分割の行は全て予測する (件数は分割の割合で決まるので, 予測した件数と合うかで見る)
   await expect(
-    page.getByText('各行の予測は、その行の時点から 3 日後の値です。', { exact: false }),
+    page.getByText('各行の予測はその行の時点から 3 日後の値です。', { exact: false }),
   ).toBeVisible(STAGE_SHOWN)
   await expect(
     page.getByText(/^temp を 3 日後の実際の値と比べた \d+ 件で、MAE は /),

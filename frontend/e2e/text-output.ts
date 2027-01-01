@@ -183,7 +183,7 @@ export interface TextJourney {
 }
 
 /** 結論の判定を学習のときの評価で出すときに, 正解と比べた数か比べなかった理由に続ける断り */
-const TRUTH_REFERENCE = '結論の判定は、学習のときの評価で出しています。'
+const TRUTH_REFERENCE = '結論の判定は学習のときの評価で出しています。'
 
 /**
  * 推論の段階が渡したデータの正解と比べた数 (ML-Inference が結果のファイル result.yaml の truth_metric に
@@ -510,7 +510,7 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   const before = rivalRows.find((row) => row.trivial_kind === 'before' && row.metric === null)
   expect(before, '判定の表に微調整の前のモデルの行がありません').toBeTruthy()
   const beforeDiffers = (before!.better_rows ?? 0) + (before!.worse_rows ?? 0) > 0
-  const comparedBefore = verdict.getByText(/この判定は、.*微調整の前のモデル.*とだけ比べています。/)
+  const comparedBefore = verdict.getByText(/この判定は.*微調整の前のモデル.*とだけ比べています。/)
   await expect(comparedBefore).toHaveCount(beforeDiffers ? 1 : 0)
   // 比べる相手の表 (評価のタブの trivial_test) には, 差の有無によらず, 微調整の前の学習済みのモデルの行が
   // CER の行と並んで出る
