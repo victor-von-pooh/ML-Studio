@@ -319,7 +319,9 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   await openFold(page, /^調整する/)
   const materials = page.getByRole('region', { name: '書き出す入力データ' })
   await materials.getByRole('checkbox', { name: /^声の高さ/ }).check()
-  await materials.getByRole('textbox', { name: '数と種類の列をまとめた入力データの名前' }).fill('pitch')
+  await materials
+    .getByRole('textbox', { name: '数と種類の列をまとめた入力データの名前' })
+    .fill('pitch')
   await expect(main).toContainText(
     '「問題の設定に反映する」を押してから、学習のコードを書き出し直して',
   )

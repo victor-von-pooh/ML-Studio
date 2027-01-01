@@ -37,7 +37,15 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
 
   // 2〜5. データの分析から推論まで
   const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
-  await solve(page, opened, name, projectDir, made, /役割に合うテンプレート mlp を開きました/, false)
+  await solve(
+    page,
+    opened,
+    name,
+    projectDir,
+    made,
+    /役割に合うテンプレート mlp を開きました/,
+    false,
+  )
 
   // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 前のモデルが無くても, モデルが学習に使って
   // いない行を取り分けて測り, 値と幅を出す. 損得で連絡する相手を決める問題なので, precision から始まる

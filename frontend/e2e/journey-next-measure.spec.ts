@@ -97,7 +97,15 @@ test('別のものを測る次の問いへ進み, その次の問いで前の評
   const name = await problemName(page, opened)
   const projectDir = await exportAndGo(page, name, 'データの分析')
   const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
-  await solve(page, opened, name, projectDir, made, /役割に合うテンプレート mlp を開きました/, false)
+  await solve(
+    page,
+    opened,
+    name,
+    projectDir,
+    made,
+    /役割に合うテンプレート mlp を開きました/,
+    false,
+  )
   await page.goto(`/themes/next?project=${opened}`)
   await expect(headline).toContainText('accuracy は', { timeout: 60_000 })
   const value = /\d\.\d+/.exec(await headline.innerText())![0]

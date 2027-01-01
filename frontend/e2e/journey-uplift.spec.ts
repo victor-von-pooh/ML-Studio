@@ -142,9 +142,11 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByText(/役割に合うテンプレート tabular_uplift を開きました/)).toBeVisible({
-    timeout: 20_000,
-  })
+  await expect(project.getByText(/役割に合うテンプレート tabular_uplift を開きました/)).toBeVisible(
+    {
+      timeout: 20_000,
+    },
+  )
   await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },

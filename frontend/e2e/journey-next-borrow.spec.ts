@@ -33,7 +33,15 @@ async function chooseModel(page: Page) {
   const name = await problemName(page, opened)
   const projectDir = await exportAndGo(page, name, 'データの分析')
   const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
-  await solve(page, opened, name, projectDir, made, /役割に合うテンプレート mlp を開きました/, false)
+  await solve(
+    page,
+    opened,
+    name,
+    projectDir,
+    made,
+    /役割に合うテンプレート mlp を開きました/,
+    false,
+  )
 
   // 2 つ目は, エポック数と学習率を上げてよく学習させる
   const projects = (await (await page.request.get('/api/train/projects')).json()) as {
