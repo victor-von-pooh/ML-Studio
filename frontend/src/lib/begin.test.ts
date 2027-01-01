@@ -116,7 +116,7 @@ describe('選んだ層から始めた問いのカードに出す文', () => {
     const unused = '今の作り方「一から学習」では使いません。'
     const scratch = { ...begun, used: false, unused }
     expect(begunNotes(theme, { begun: scratch, problem }).slice(1)).toEqual([
-      `モデルの名前と層の番号は、問題の設定に入れてありますが、${unused}`,
+      `モデルの名前と層の番号は問題の設定に入れてありますが、${unused}`,
     ])
     const unset = '層を書けませんでした。'
     expect(begunNotes(theme, { begun: { ...scratch, unset }, problem }).slice(1)).toEqual([unset])

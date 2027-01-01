@@ -359,11 +359,11 @@ export function begunText({ model, layer, unset, used, drafted, unused }: BegunL
   const name = `${model} の${layer} `
   if (used === true) {
     const draft = drafted ? 'データの分析の手順の下書きも、この層に合わせて作ります。' : ''
-    return `${name}からモデルを組みます。モデルの名前と層の番号は、問題の設定に入っています。${draft}`
+    return `${name}からモデルを組みます。モデルの名前と層の番号は問題の設定に入っています。${draft}`
   }
   const rest =
     unused === null
-      ? 'モデルの名前と層の番号は、問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。'
+      ? 'モデルの名前と層の番号は問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。'
       : unusedText(unused)
   return `${name}を選んで始めた問題です。${rest}`
 }
