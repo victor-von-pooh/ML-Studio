@@ -337,8 +337,8 @@ FULL_RECALL = (
     "ます。"
 )
 UNLINED = "使ってよい線が決まっていません。"
-ADD_GUARD = "守る線に {} を足す"
-RAISE_GUARD = "守る線に {} を足すか、今の守る線を厳しくする"
+ADD_GUARD = "しきい値に {} を足す"
+RAISE_GUARD = "しきい値に {} を足すか、今のしきい値を厳しくする"
 CHANCE_SIMPLE = (
     "ただし、{} では簡単なやり方と比べられないので、何も学べていないモデルとの"
     "違いを確かめられません。測る項目を {} に替えると、確かめられます。"
@@ -462,15 +462,15 @@ CHOICE_HEADS = {
     "neither": "どちらも選べません。",
 }
 
-# 守る線の文 (side_of の値ごと). 中身は順に, 線, 測ったモデルの呼び方, 値
+# しきい値の文 (side_of の値ごと). 中身は順に, 線, 測ったモデルの呼び方, 値
 GUARD_TEXTS = {
-    "reached": "守る線（{}）を守れています。{}の値は {}です。",
-    "missed": "守る線（{}）を守れていません。{}の値は {}です。",
+    "reached": "しきい値（{}）を守れています。{}の値は {}です。",
+    "missed": "しきい値（{}）を守れていません。{}の値は {}です。",
     "unsure": (
-        "守る線（{}）を守れているかは、まだはっきりしません。{}の値は {}です。"
+        "しきい値（{}）を守れているかは、まだはっきりしません。{}の値は {}です。"
     ),
 }
-UNKNOWN_GUARD = "守る線（{}）を確かめられません。{}"
+UNKNOWN_GUARD = "しきい値（{}）を確かめられません。{}"
 
 # 幅の決め方の文
 WIDTH_NOTE = "幅は 90% 信頼区間です。"
@@ -1171,7 +1171,7 @@ def table_rows(reply: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def guard_texts(reply: Mapping[str, Any]) -> list[str]:
     """
-    新しいモデルが守る線を守れているかを文にする関数
+    新しいモデルがしきい値を守れているかを文にする関数
 
     Parameters
     ----------
@@ -1181,7 +1181,7 @@ def guard_texts(reply: Mapping[str, Any]) -> list[str]:
     Returns
     ----------
     texts: list[str]
-        守る線ごとの文
+        しきい値ごとの文
     """
     texts = []
     for entry in reply["measurement"]["metrics"][1:]:
@@ -1365,7 +1365,7 @@ def full_recall(reply: Mapping[str, Any]) -> str:
     Returns
     ----------
     words: str
-        precision の守る線を足す (あれば厳しくもする) ことを勧める文
+        precision のしきい値を足す (あれば厳しくもする) ことを勧める文
     """
     main, *guards = reply["measurement"]["metrics"]
     step = RAISE_GUARD if guards else ADD_GUARD
@@ -1546,7 +1546,7 @@ def left_doubt(
     文を返す関数
 
     推論の段階が「使ってよい」のときに見る確かめと同じ. 残った行で良くなった分だ
-    け, 線と守る線を厳しくして見直す. 線が無ければ今のやり方との差で決めるので, 残
+    け, 線としきい値を厳しくして見直す. 線が無ければ今のやり方との差で決めるので, 残
     った行で差が良くなっていれば言い切らない
 
     Parameters
@@ -1633,7 +1633,7 @@ def unlined_answer(reply: Mapping[str, Any]) -> dict[str, Any]:
     Parameters
     ----------
     reply: Mapping[str, Any]
-        測る API の返事に, with_edge で比べた結果を足したもの. 守る線をはっきり
+        測る API の返事に, with_edge で比べた結果を足したもの. しきい値をはっきり
         守れていないものは渡さない
 
     Returns
@@ -1674,7 +1674,7 @@ def compared_answer(
     """
     推論の段階が決めた答えを, with_edge で比べた相手に合わせる関数
 
-    推論の段階は, 一番多い種類を答えるやり方だけと比べて文を作る. 守る線を守れる
+    推論の段階は, 一番多い種類を答えるやり方だけと比べて文を作る. しきい値を守れる
     かは見ない. そのやり方を測れなければ, 線に届いても「条件付き」にする. 相手を
     替えたときは, 表の数と食い違う文を外し, 元の相手のための「条件付き」は「使っ
     てよい」に戻す. 替えた相手よりはっきり良いかは simple_doubt で決める
@@ -2274,8 +2274,8 @@ def is_improved(reply: Mapping[str, Any], kind: str) -> bool:
     ----------
     improved: bool
         「どれにするか」では, 新しいモデルを選ぶ答えなら True. ほかは, 前のモデル
-        よりはっきり良いと測れていれば True. 比べられないとき, 新しいモデルが守る
-        線を割っているときと, 得が減ったときは False. 学習に使った行が混ざってい
+        よりはっきり良いと測れていれば True. 比べられないとき, 新しいモデルがしきい値を割っているときと, 得が減ったときは False.
+        学習に使った行が混ざってい
         ないかを確かめられないときも False. ただし「どうなっているか」では, 混ざっ
         ていると分かっているときだけ False
     """
@@ -2416,7 +2416,7 @@ def careful_text(effect: Mapping[str, Any], moved: bool) -> str:
     """
     main, *guards = [entry["eased"] > 0 for entry in effect["metrics"]]
     used, gap = effect.get("used"), mapping(effect.get("gap"))
-    # 今のやり方との差で決めるときも, 守る線は線に届いたかを見る
+    # 今のやり方との差で決めるときも, しきい値は線に届いたかを見る
     lined = any(guards) or (used == "line" and main)
     if used == "current" and not gap:
         words = CAREFUL.format(DECIDERS["current"])
@@ -2499,7 +2499,7 @@ def rare_notes(reply: Mapping[str, Any]) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        「使ってよいか」に使えると答えていて, 答えを決めた項目か守る線の項目に, 1 件の
+        「使ってよいか」に使えると答えていて, 答えを決めた項目かしきい値の項目に, 1 件の
         大きさに上限の無い誤差があれば注意が 1 つ. 無ければ空
     """
     usable = mapping(reply.get("answer")).get("level") in ("good", "unclear")
@@ -2653,7 +2653,7 @@ def report_view(
         が無いので True), lead (測った行の数の文), inputs (片方のモデルだけが
         入力に使う列の文. 無ければ None), settings (学習の設定の違いの文. 無けれ
         ば None), metric (測った項目の名前), better (その向き), rows (表の
-        行), guards (守る線の文), notes (注意), width (幅の決め方の文)
+        行), guards (しきい値の文), notes (注意), width (幅の決め方の文)
     """
     metric = reply["measurement"]["metrics"][0]
     report = {

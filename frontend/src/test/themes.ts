@@ -443,7 +443,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
         note: '今のやり方をデータで書いていません。',
       },
     ],
-    guards: ['守る線「時間」は、測っていません。'],
+    guards: ['しきい値「時間」は、測っていません。'],
     notes: ['評価に使う行が少ないので、幅が広めです。'],
     width: '幅は 90% 信頼区間です。',
   },

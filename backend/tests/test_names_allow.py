@@ -44,11 +44,11 @@ COPIES: dict[tuple[str, str], str] = {
     ): STEP_NAMES["rgb"],
     (
         "ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx",
-        "既製のモデル",
+        "学習済みのモデル",
     ): OWN_BUNDLE_KIND_NAMES["ready"],
     (
         "ML-Fathom/frontend/src/features/source/ModelHintsView.tsx",
-        "既製のモデル",
+        "学習済みのモデル",
     ): OWN_BUNDLE_KIND_NAMES["ready"],
     (
         "ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py",

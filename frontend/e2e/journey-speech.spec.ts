@@ -2,21 +2,21 @@ import { expect, test } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
-// 既製のモデルを微調整して文字起こしをする課題を, 5 つの段階で
+// 学習済みのモデルを微調整して文字起こしをする課題を, 5 つの段階で
 // 画面から通す. 段階の進め方と確かめることは text-output.ts の runTextJourney に書いた. 音声は
 // e2e/serve.sh が作る speech (低い音に low, 高い音に high の文を付けた 8 kHz の音声と, 正解の文の表
-// metadata.csv). 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (1 バイト 1 語の
+// metadata.csv). 学習済みのモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (1 バイト 1 語の
 // tokenizer を持つ. ネットワークに出ない)
 
 const JOURNEY: TextJourney = {
-  name: '音の高さの書き起こし (既製の重み)',
+  name: '音の高さの書き起こし (学習済みの重み)',
   folder: 'speech',
   rows: 24,
   targetColumn: 'text',
   // backend/tests/sample_audio_model.py の MODEL_NAME
   model: 'ml-studio-e2e/tiny-whisper',
   draftModel: 'openai/whisper-tiny',
-  // 16 kHz にそろえる, 1 チャンネルにする, 既製のモデルの特徴の抽出
+  // 16 kHz にそろえる, 1 チャンネルにする, 学習済みのモデルの特徴の抽出
   itemOp: 'pretrained_feature_extractor',
   itemCount: 3,
   example: 'pretrained_speech_to_text',
@@ -34,7 +34,7 @@ const JOURNEY: TextJourney = {
   },
 }
 
-test('既製のモデルを微調整して文字起こしを 5 つの段階で通す', async ({ page }) => {
+test('学習済みのモデルを微調整して文字起こしを 5 つの段階で通す', async ({ page }) => {
   // 小さなモデルは transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(

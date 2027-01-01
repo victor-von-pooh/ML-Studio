@@ -91,8 +91,8 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(page.getByText('used は処置群か対照群の片方でだけ値が変わります')).toBeVisible()
   const balance = page.getByRole('table', { name: /^処置群と対照群のバランス/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
-  // region は数でないので, ML-Studio で開くと, 開いた直後の雛形の手順を, 学習できる形にする手順に自動で
-  // 置き換えて保存する (雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため).
+  // region は数でないので, ML-Studio で開くと, 開いた直後のテンプレートの手順を, 学習できる形にする手順に自動で
+  // 置き換えて保存する (テンプレートの手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため).
   // 置き換えた手順は配った後に決まる列 used も落とすので, used が学習に使う列から消える.
   // 置き換えが終わったことは, 「…作って保存しました」の文と「ワンホットエンコード」の行で待つ.
   // レシピの手順の一覧と学習に使う列は「詳しく見る」の欄にあるので, 欄を開いて見る
@@ -108,7 +108,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
       .getByText('ワンホットエンコード', { exact: true }),
   ).toHaveAttribute('title', 'one_hot')
   await expect(encodeHint).toHaveCount(0)
-  // 学習に使う列の数は, 置き換えた手順の保存を待ってから見る (開いた直後に雛形の手順が数えた列は,
+  // 学習に使う列の数は, 置き換えた手順の保存を待ってから見る (開いた直後にテンプレートの手順が数えた列は,
   // 置き換えた手順の保存が先に終わると, 見る前に替わるため). 手順は配った後に決まる列 used と
   // 顧客の ID の列を落とすので, 学習に使う列は age, visits と region の 3 つの値で, 合わせて 5 つ.
   // 削除の手順は列ごとに分かれていても, 1 つにまとまっていてもよい
@@ -135,14 +135,14 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
   // 3. モデルの作成・選定: 定義をまだ保存していないので, 「データセットと学習のプロジェクト」が
-  // 開いた状態で始まり, 白紙なので役割に合う効果の雛形 (tabular_uplift) も開く. 「入力と出力を作る」
+  // 開いた状態で始まり, 白紙なので役割に合う効果のテンプレート (tabular_uplift) も開く. 「入力と出力を作る」
   // で作って「この場所に保存」で保存する
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByText(/役割に合う雛形 tabular_uplift を開きました/)).toBeVisible({
+  await expect(project.getByText(/役割に合うテンプレート tabular_uplift を開きました/)).toBeVisible({
     timeout: 20_000,
   })
   await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
@@ -165,7 +165,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   await expect(modelDecide(page).getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
-  // 効果の雛形だけが持つ出力ノード treated2 がキャンバスに置かれたことを見る. キャンバスは
+  // 効果のテンプレートだけが持つ出力ノード treated2 がキャンバスに置かれたことを見る. キャンバスは
   // ② 調整する欄の中にあり, 開くまで描かれないので, ダイアログを閉じて欄を開いてから見る
   await page.keyboard.press('Escape')
   await expect(project).toBeHidden()

@@ -24,15 +24,15 @@ import {
 import { questionTitle } from './quest.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 既製のモデルを微調整して文を出す課題を, 5 つの段階で画面から通す部品.
+// 学習済みのモデルを微調整して文を出す課題を, 5 つの段階で画面から通す部品.
 // 文字起こし (journey-speech.spec.ts), 翻訳 (journey-translate.spec.ts), 画像の説明文
 // (journey-caption.spec.ts) が使う. 段階の進め方と確かめることは 3 つで同じにする.
-// 入力の種類ごとに違うもの (データ, 既製のモデル, 前処理の手順, 雛形, 正解の番号) は TextJourney に書く
+// 入力の種類ごとに違うもの (データ, 学習済みのモデル, 前処理の手順, テンプレート, 正解の番号) は TextJourney に書く
 
 /** ホームの下の, 5 つの段階の保存場所と学習のプロジェクト */
 export const HOME = `${process.cwd()}/e2e/.work/home`
 
-/** e2e/serve.sh が既製のモデルを手元のキャッシュに置いたか (transformers が無い環境では置かない) */
+/** e2e/serve.sh が学習済みのモデルを手元のキャッシュに置いたか (transformers が無い環境では置かない) */
 export function modelPlaced(model: string): boolean {
   const repo = `${HOME}/.cache/huggingface/hub/models--${model.replace('/', '--')}`
   return existsSync(repo)
@@ -143,15 +143,15 @@ export interface TextJourney {
   rows: number
   /** 正解の文の列 */
   targetColumn: string
-  /** e2e/serve.sh が手元のキャッシュに置く既製のモデルの名前 */
+  /** e2e/serve.sh が手元のキャッシュに置く学習済みのモデルの名前 */
   model: string
-  /** レシピの下書きと勧める同梱の例が使う既製のモデルの名前 */
+  /** レシピの下書きと勧める同梱の例が使う学習済みのモデルの名前 */
   draftModel: string
-  /** 1 件ごとの前処理の, 既製のモデルを使う手順 (ML-EDA の op) と, 下書きの手順の数 */
+  /** 1 件ごとの前処理の, 学習済みのモデルを使う手順 (ML-EDA の op) と, 下書きの手順の数 */
   itemOp: string
   itemCount: number
   /**
-   * 既製のモデルを替えた後に, 1 件ごとの前処理の画面で書き足す引数 (欄の名前, レシピの鍵, 値). 波形を
+   * 学習済みのモデルを替えた後に, 1 件ごとの前処理の画面で書き足す引数 (欄の名前, レシピの鍵, 値). 波形を
    * そのまま受けるモデルでは, 長さをそろえる秒数を書く. 無ければ書き足さない
    */
   itemParams?: { label: string; key: string; value: string }[]
@@ -298,7 +298,7 @@ async function chooseColumn(page: Page, question: string, column: string): Promi
 
 /**
  * 文を出す問題を 5 つの段階で画面から通す. 段階の間で値やファイルを手で写さない. 確かめるのは次のこと.
- * - データの分析の段階で選んだ既製のモデルの名前とリビジョンが, レシピの 1 件ごとの前処理と正解の文の
+ * - データの分析の段階で選んだ学習済みのモデルの名前とリビジョンが, レシピの 1 件ごとの前処理と正解の文の
  *   手順, 定義の文を出すノード, 推論パッケージの定義とレシピの写しに同じに残る. 定義の名前だけを替えると
  *   保存の前に止まる
  * - 正解の文が tokenizer で番号になって書き出され, 始まりの番号, 文の番号, 終わりの番号, 詰め物の順に並ぶ.
@@ -318,8 +318,8 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   const opened = await openTextProblem(page, journey)
   const projectDir = await exportAndGo(page, journey.name, 'データの分析')
 
-  // 2. データの分析: 問題の設定が入れたレシピの下書き (既製のモデルの 1 件ごとの前処理と, 正解の文を
-  // 同じモデルの tokenizer で番号にする手順) が入った状態で始まる. 1 件ごとの前処理の既製のモデルの
+  // 2. データの分析: 問題の設定が入れたレシピの下書き (学習済みのモデルの 1 件ごとの前処理と, 正解の文を
+  // 同じモデルの tokenizer で番号にする手順) が入った状態で始まる. 1 件ごとの前処理の学習済みのモデルの
   // 名前を手元の小さなモデルに替え, 正解の文の手順は画面の「そろえる」で同じモデルにする
   await expectRecipeOpened(page)
   await expect(
@@ -327,10 +327,10 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   ).toBeVisible()
   const targetCard = page.getByRole('region', { name: '正解の文の手順', exact: true })
   await expect(targetCard).toBeVisible()
-  const targetModel = targetCard.getByLabel('既製のモデルの名前', { exact: true })
+  const targetModel = targetCard.getByLabel('学習済みのモデルの名前', { exact: true })
   await expect(targetModel).toHaveValue(journey.draftModel)
   const itemCard = page.getByRole('region', { name: '1 件ごとの前処理', exact: true })
-  const itemModel = itemCard.getByLabel('既製のモデルの名前', { exact: true })
+  const itemModel = itemCard.getByLabel('学習済みのモデルの名前', { exact: true })
   await expect(itemModel).toHaveValue(journey.draftModel)
   await itemModel.fill(model)
   await itemModel.press('Tab')
@@ -351,7 +351,7 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
     { timeout: 60_000 },
   )
   // 書き出した後の「モデルを組むときの数」に, 名前とハッシュに固定したリビジョンが出る
-  const pretrainedRow = exportDataset.getByRole('row', { name: /^既製のモデル/ })
+  const pretrainedRow = exportDataset.getByRole('row', { name: /^学習済みのモデル/ })
   await expect(pretrainedRow).toContainText(model)
   const revision = /リビジョン ([0-9a-f]{40})/.exec(await pretrainedRow.innerText())?.[1]
   expect(revision, '書き出したデータセットのリビジョンがハッシュではありません').toBeTruthy()
@@ -421,7 +421,7 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
     exact: true,
   })
   await expect(
-    project.getByText(new RegExp(`役割に合う雛形 ${journey.example} を開きました`)),
+    project.getByText(new RegExp(`役割に合うテンプレート ${journey.example} を開きました`)),
   ).toBeVisible({ timeout: 20_000 })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()
   const made = project.getByRole('region', { name: 'データセットから入力と出力を作る' })
@@ -512,13 +512,13 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   const beforeDiffers = (before!.better_rows ?? 0) + (before!.worse_rows ?? 0) > 0
   const comparedBefore = verdict.getByText(/この判定は、.*微調整の前のモデル.*とだけ比べています。/)
   await expect(comparedBefore).toHaveCount(beforeDiffers ? 1 : 0)
-  // 比べる相手の表 (評価のタブの trivial_test) には, 差の有無によらず, 微調整の前の既製のモデルの行が
+  // 比べる相手の表 (評価のタブの trivial_test) には, 差の有無によらず, 微調整の前の学習済みのモデルの行が
   // CER の行と並んで出る
   const details = page.getByRole('region', { name: '詳しく見る', exact: true })
   await details.getByRole('button', { name: '詳しく見る', exact: true }).click()
   await page.getByRole('tab', { name: /^評価/ }).click()
   const rivals = page.getByRole('row').filter({
-    hasText: `微調整の前の既製のモデル (${journey.node}: ${model})`,
+    hasText: `微調整の前の学習済みのモデル (${journey.node}: ${model})`,
   })
   await expect(rivals.filter({ hasText: 'CER' })).toHaveCount(1)
   await proceedToStage(page, '推論')

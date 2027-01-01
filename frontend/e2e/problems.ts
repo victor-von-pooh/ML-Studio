@@ -128,7 +128,7 @@ export function escapeRegExp(text: string): string {
 
 /**
  * 学習・評価の段階の判定が赤のときの見出し (判定のカードと推論の段階の一覧の行で同じ文). ML-Quest の
- * verdict.py の見出しは, 比べた相手の名前を前に置き (「既製の特徴の上に頭だけ学習したモデルを明らかに
+ * verdict.py の見出しは, 比べた相手の名前を前に置き (「学習済みの特徴の上に頭だけ学習したモデルを明らかに
  * 下回りました」「比べる相手を下回りました」など), 終わり方で色が決まる. 相手の名前は問題と作り方で
  * 変わるので, 名前を決め打ちせずに終わり方で選ぶ
  */
@@ -142,10 +142,10 @@ export const VERDICT_TITLE =
   /^(.+(を(明らかに)?下回りました|と差があるとは言えません|を上回りました)|判定できません)$/
 
 /**
- * 既製の特徴の上に頭だけ学習したモデル (微調整する分類の判定の比べる相手) の呼び方. ML-Quest の
+ * 学習済みの特徴の上に頭だけ学習したモデル (微調整する分類の判定の比べる相手) の呼び方. ML-Quest の
  * verdict.py の KIND_NAMES の head の写しで, backend/tests/test_names_allow.py が同じことを確かめる
  */
-export const HEAD_RIVAL = '既製の特徴の上に頭だけ学習したモデル'
+export const HEAD_RIVAL = '学習済みの特徴の上に頭だけ学習したモデル'
 
 /** 判定のカードの region を, 見出しのどれかの名前で選ぶ */
 export function verdictCard(scope: Page | Locator): Locator {
@@ -464,7 +464,7 @@ export async function sampleWithModel(page: Page): Promise<string> {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByText(/役割に合う雛形 mlp を開きました/)).toBeVisible({
+  await expect(project.getByText(/役割に合うテンプレート mlp を開きました/)).toBeVisible({
     timeout: 20_000,
   })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()

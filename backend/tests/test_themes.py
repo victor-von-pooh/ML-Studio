@@ -1343,7 +1343,7 @@ def test_revision(themes: Themes) -> None:
 
 def test_mark_added_item(themes: Themes) -> None:
     """
-    前に残した中身に無い任意の項目が, 空か既定のままなら印が付かず, 守る線の
+    前に残した中身に無い任意の項目が, 空か既定のままなら印が付かず, しきい値の
     順だけの違いでも付かないことを確かめる関数
 
     後のバージョンの ML-Studio が任意の項目を足したときと同じ形にするため,
@@ -1794,7 +1794,7 @@ def test_evaluation_refused(themes: Themes) -> None:
         ({"metric": {"name": "a"}}, "主な項目の良い向きを入れてください。"),
         (
             {"guards": [{"name": "a", "better": "lower"}]},
-            "守る線の値を入れてください。",
+            "しきい値の値を入れてください。",
         ),
         ({"method": "manual"}, "測り方の値が正しくありません。使える値は"),
         ({"data": None}, "「固定のデータ」で測る評価には、データを入れて"),

@@ -766,7 +766,7 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   const own = await sampleWithModel(page)
   await expect(select).toHaveValue(own)
   const stages = page.getByRole('navigation', { name: '段階' })
-  // ノードと部品の一覧は ② 調整する欄の中にある. 雛形を開いたときに畳んだ部品の一覧も開く
+  // ノードと部品の一覧は ② 調整する欄の中にある. テンプレートを開いたときに畳んだ部品の一覧も開く
   await openModelEditor(page)
   const openParts = page.getByRole('button', { name: '部品の一覧を開く', exact: true })
   if (await openParts.isVisible()) await openParts.click()
@@ -1223,7 +1223,7 @@ test('方策の問題では, 「書き出して次の段階へ」がデータの
     [`${part}.policy.stop`, '観測の下限: , 0\n観測の上限: , 0.3'],
     [`${part}.policy.fallback`, 'handover'],
     [`${part}.policy.approver`, '設備の責任者'],
-    // 方策の雛形は最良を選ぶ指標が報酬か loss のときだけ組めるので, 指標とつながりも方策に合わせる
+    // 方策のテンプレートは最良を選ぶ指標が報酬か loss のときだけ組めるので, 指標とつながりも方策に合わせる
     [`${part}.evaluation.metric`, 'reward'],
   ])
 
@@ -1253,7 +1253,7 @@ test('方策の問題では, 「書き出して次の段階へ」がデータの
   expect(errors).toEqual([])
 })
 
-// 作り方の選択肢から外した「既製のモデルをそのまま」で答えた古い問題を開いても止まらず, 問題の設定の段階が
+// 作り方の選択肢から外した「学習済みのモデルをそのまま」で答えた古い問題を開いても止まらず, 問題の設定の段階が
 // 作り方を選び直すよう案内する. 推論の段階は学習しない推論パッケージを作らないので, 前提が不足で問題の設定へ
 // 戻る. 今の問題の設定の段階では外した作り方を答えられないので, テスト用の問題の
 // problem.yaml を書き換えて古い問題を作る. 案内の文は ML-Pathfinder が決めるので, 進捗の API から読んで比べる

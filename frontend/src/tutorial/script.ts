@@ -389,14 +389,14 @@ async function openSection(ctx: GuideContext, section: number, line?: number): P
   await waitFor(() => currentSection(doc) === section, signal, `${section} の節`)
 }
 
-/** 3 の節の要因と打ち手の行 */
+/** 3 の節の要因と施策の行 */
 interface LeverRow {
   cause: string
   lever: string
   ml: boolean
 }
 
-/** 3 の節の「課題を生んでいる要因と、打ち手は何ですか」に行ごとに入れて「保存」を押す */
+/** 3 の節の「課題を生んでいる要因と、施策は何ですか」に行ごとに入れて「保存」を押す */
 async function answerRows(ctx: GuideContext, id: string, rows: LeverRow[]): Promise<void> {
   const { doc, signal } = ctx
   const field = questionField(id, doc)
@@ -415,7 +415,7 @@ async function answerRows(ctx: GuideContext, id: string, rows: LeverRow[]): Prom
       `「要因 ${number}」の欄`,
     )
     if (isTextField(cause)) await ctx.type(cause, row.cause)
-    const lever = findByRole(doc, 'textbox', `打ち手 ${number}`)
+    const lever = findByRole(doc, 'textbox', `施策 ${number}`)
     if (isTextField(lever)) await ctx.type(lever, row.lever)
     const ml = findByRole(doc, 'checkbox', `${number} 行目を機械学習で手伝う`)
     if (ml instanceof HTMLInputElement && ml.checked !== row.ml) await ctx.press(ml)
@@ -1098,12 +1098,12 @@ function overwriteRefused(doc: Document): HTMLInputElement | null {
   return text.includes('書き出せませんでした') ? box : null
 }
 
-/** 段 part の型のカードが並ぶ問い (手元に残したいもの) の識別子. 型を選ぶと, この問いにも答えが入る */
+/** 段 part の型のカードが並ぶ問い (成果物) の識別子. 型を選ぶと, この問いにも答えが入る */
 function typeId(part: number): string {
   return `ml.parts.${part}.keeps`
 }
 
-/** 段の型のカード name を, 段 part の手元に残したいものの問いの近くから押す */
+/** 段の型のカード name を, 段 part の成果物の問いの近くから押す */
 async function pressPartType(ctx: GuideContext, part: number, name: RegExp): Promise<void> {
   const { doc, signal } = ctx
   const id = typeId(part)
@@ -1216,7 +1216,7 @@ const FIRST_SECTIONS: readonly GuidePart[] = [
   {
     lines: [
       '3 の節「課題の分解」に答えます。',
-      '要因と打ち手を 1 行書きます。',
+      '要因と施策を 1 行書きます。',
       '「機械学習で手伝う」にチェックを入れます。',
       '最後に「保存」を押します。',
     ],
@@ -1433,7 +1433,7 @@ const SECOND_PART: readonly GuidePart[] = [
   {
     lines: [
       '2 段目の残りの問いに答えます。',
-      '目的変数と当たりのクラスを入れます。',
+      '目的変数と陽性クラスを入れます。',
       '時刻の列と比べる相手も入れます。',
       '2 段目の残りの問いに答えました。',
     ],
@@ -2063,7 +2063,7 @@ function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
 
 /**
  * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. madeLine を渡すと, 押した後に
- * 何を作っているかの文を出す. そのときは, 前の文を出し終えてもダイアログの準備 (保存先の確認と雛形の
+ * 何を作っているかの文を出す. そのときは, 前の文を出し終えてもダイアログの準備 (保存先の確認とテンプレートの
  * 読み込み) が済んでいなければ, 待つ文 (SETTLE_TEXT) も出す
  */
 async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
@@ -2113,7 +2113,7 @@ async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
 const INPUTS_RETRIES = 3
 
 /**
- * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認と雛形の読み込みを終えたか. 「この場所に保存」は
+ * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認とテンプレートの読み込みを終えたか. 「この場所に保存」は
  * 保存先を確認した後にだけ出る. 保存の枠が無ければ待たない
  */
 function dialogSettled(doc: Document): boolean {
@@ -2123,21 +2123,21 @@ function dialogSettled(doc: Document): boolean {
   return findByRole(place, 'button', 'この場所に保存') !== null
 }
 
-/** dialogSettled が続けて成り立てば済んだとみなす時間 (確認した結果と雛形の読み始めは別の描画で出るため) */
+/** dialogSettled が続けて成り立てば済んだとみなす時間 (確認した結果とテンプレートの読み始めは別の描画で出るため) */
 const SETTLE_HOLD = 300
 
-/** 保存先の確認と雛形の読み込みを待つ上限 */
+/** 保存先の確認とテンプレートの読み込みを待つ上限 */
 const SETTLE_LIMIT = 20_000
 
 /**
- * 学習のプロジェクトのダイアログで, 準備 (保存先の確認と雛形の読み込み) を待つ間に出す吹き出しの文. 待ち終えた後も,
+ * 学習のプロジェクトのダイアログで, 準備 (保存先の確認とテンプレートの読み込み) を待つ間に出す吹き出しの文. 待ち終えた後も,
  * 「入力と出力を作る」を押して次の文を出すまで出しておくので, 押すことも書く
  */
 export const SETTLE_TEXT = 'ダイアログの準備が済んだら、「入力と出力を作る」を押します。'
 
 /**
- * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認と雛形の読み込みを終えるまで待つ.
- * ML-CreateArchitecture は保存先を確認した後に役割に合う雛形を開いて定義を置き換えるので, その前に作った
+ * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認とテンプレートの読み込みを終えるまで待つ.
+ * ML-CreateArchitecture は保存先を確認した後に役割に合うテンプレートを開いて定義を置き換えるので, その前に作った
  * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す). asking を true にすると,
  * 前の文を出し終えても済んでいなければ, SETTLE_TEXT を保存の枠の近くに出して待つ (ctx.waitUser. 吹き出しの
  * 文を替えずに待つと, 止まったように見えるため). 前の文を出し終えるまでに済んでいれば出さない
@@ -2251,7 +2251,7 @@ interface SaveLines {
 /**
  * 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ. データセットと形が合わないと
  * 断られたか, 形が合わないので押せない形になったら (押す前でも押した後でも), 入力と出力を作り直してから
- * 保存し直す (2 回まで). ML-CreateArchitecture は, 問題の定義や役割に合う雛形の読み込みが「入力と出力を作る」
+ * 保存し直す (2 回まで). ML-CreateArchitecture は, 問題の定義や役割に合うテンプレートの読み込みが「入力と出力を作る」
  * の後に終わると, 編集中の定義と状態の文を前の物に戻すことがあり, 押した後の文だけでは見分けられないため.
  * lines を渡すと, 作り直す前に作り直す文を出す (作り直さなければ, その文は飛ばす)
  */
@@ -2643,7 +2643,7 @@ const MODEL_PART: GuidePart = {
     'そのときは、段階の並びの「モデルの作成・選定」を押します。',
     '「データセットと学習のプロジェクト」でダイアログを開きます。',
     '学習のプロジェクトのダイアログが開きます。',
-    '段の役割に合う雛形が入ります。',
+    '段の役割に合うテンプレートが入ります。',
   ],
   target: modelEntry,
   // モデルの作成・選定の段階でダイアログが閉じていれば, 続けるときはダイアログを開く文から出す (段階へ移る文を
@@ -2674,7 +2674,7 @@ const SAVE_PART: GuidePart = {
   ],
   target: (doc) => dialogButton(doc, 'この場所に保存'),
   // ダイアログが閉じていれば, 続けるときは前の区切りまで戻ってダイアログを開き直し, 入力と出力も作り直す
-  // (開き直すと役割に合う雛形が定義を置き換え, 作った入力と出力が消えるため)
+  // (開き直すと役割に合うテンプレートが定義を置き換え, 作った入力と出力が消えるため)
   resumable: modelDialogOpen,
   run: onlyStartedProblem((ctx) => saveModel(ctx, { remake: 1, saved: 2 })),
 }

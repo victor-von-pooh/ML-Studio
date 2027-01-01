@@ -124,7 +124,7 @@ UNSURE = "どれが一番良いかは、まだ分かりません。{}と{}の差
 AHEAD = "{}のほうが、{}よりはっきり良い値です。"
 WAITING = "まだ測れていないモデルがあります（{}）。"
 APART = "選んでいるモデルを、ほかのモデルと同じ行で測れていません。"
-KEEPERS = "守る線を守れるモデルが、ほかにあります（{}）。"
+KEEPERS = "しきい値を守れるモデルが、ほかにあります（{}）。"
 
 # 「どれにするか」に答えられないときの, 次にすること
 PICK_AHEAD = "表で選び直してください。"
@@ -392,7 +392,7 @@ def side_with(
 
 def guards_of(metrics: Sequence[Mapping[str, Any]]) -> str:
     """
-    守る線を守れているかを返す関数
+    しきい値を守れているかを返す関数
 
     Parameters
     ----------
@@ -506,7 +506,7 @@ def tried_answer(
     """
     「使ってよいか」の答えを, 広げた幅で言い切れることだけの答えにする関数
 
-    線にも守る線にも, 広げた幅で届いていなければ「条件付き」にする. 線も今のやり方も
+    線にもしきい値にも, 広げた幅で届いていなければ「条件付き」にする. 線も今のやり方も
     無いときは, 簡単なやり方との差で決め直す
 
     Parameters
@@ -614,7 +614,7 @@ def standings(
     Returns
     ----------
     sides: dict[str, list[str]]
-        side_with の値 (選ぶモデルから見た向き) から, モデルの名前の並び. 守る線をはっ
+        side_with の値 (選ぶモデルから見た向き) から, モデルの名前の並び. しきい値をはっ
         きり守れていないモデルは, 選べないので入れない
     """
     sides: dict[str, list[str]] = defaultdict(list)
@@ -641,7 +641,7 @@ def first_choice(reply: Mapping[str, Any]) -> dict[str, Any]:
     Returns
     ----------
     answer: dict[str, Any]
-        選んだモデルを選ぶ答え. 守る線を守れていないか, はっきりしないなら選ばない
+        選んだモデルを選ぶ答え. しきい値を守れていないか, はっきりしないなら選ばない
     """
     broken, unsure = guard_state(reply["measurement"])
     answer = {

@@ -34,22 +34,22 @@ import {
   wordOf,
 } from './text-output.ts'
 
-// 既製の音声モデルを微調整して, 音声の中の時間の区間 (いつからいつまで何が鳴ったか) を出す課題を,
+// 学習済みの音声モデルを微調整して, 音声の中の時間の区間 (いつからいつまで何が鳴ったか) を出す課題を,
 // 5 つの段階で画面から通す. journey.spec.ts と同じ決まりで,
 // 段階の間で値やファイルを手で写さない. 音声は e2e/serve.sh が作る beeps (1 秒の 8 kHz の音声に低い音と
 // 高い音を鳴らし, 鳴った区間を区間の表 segments.csv に書いたもの. 学習に入れるデータと推論で選ぶデータを
-// 兼ねる). 既製のモデルは e2e/serve.sh が手元のキャッシュに置く頭の無い小さな wav2vec2 (ネットワークに
+// 兼ねる). 学習済みのモデルは e2e/serve.sh が手元のキャッシュに置く頭の無い小さな wav2vec2 (ネットワークに
 // 出ない). 勧める同梱の例の本体 facebook/wav2vec2-base と同じく波形をそのまま受けるので, データの分析の
 // 段階で長さをそろえる秒数を音声の長さ (1 秒) に直す
 
 /** e2e/serve.sh が置く頭の無い小さな wav2vec2 の名前 (backend/tests/sample_audio_model.py の BASE_MODEL_NAME) */
 const MODEL = 'ml-studio-e2e/tiny-wav2vec2'
 
-/** 問題の設定の段階のレシピの下書きと, 勧める同梱の例が使う既製のモデルの名前 */
+/** 問題の設定の段階のレシピの下書きと, 勧める同梱の例が使う学習済みのモデルの名前 */
 const DRAFT_MODEL = 'facebook/wav2vec2-base'
 
 /** 作る問題の名前 */
-const NAME = '音の高さの区間 (既製の重み)'
+const NAME = '音の高さの区間 (学習済みの重み)'
 
 /** e2e/serve.sh が作る音声のフォルダの名前と件数 */
 const FOLDER = 'beeps'
@@ -151,7 +151,7 @@ async function openSegmentsProblem(page: Page): Promise<string> {
   return id
 }
 
-test('既製の音声モデルを微調整して時間の区間を 5 つの段階で通す', async ({ page }) => {
+test('学習済みの音声モデルを微調整して時間の区間を 5 つの段階で通す', async ({ page }) => {
   // 小さな wav2vec2 は transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(
@@ -171,7 +171,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   const opened = await openSegmentsProblem(page)
   const projectDir = await exportAndGo(page, NAME, 'データの分析')
 
-  // 2. データの分析: 問題の設定が入れたレシピの下書き (16 kHz にそろえる, 1 チャンネルにする, 既製の
+  // 2. データの分析: 問題の設定が入れたレシピの下書き (16 kHz にそろえる, 1 チャンネルにする, 学習済みの
   // モデルの特徴の抽出で 10 秒にそろえる 1 件ごとの前処理と, 区間を刻みごとのクラスにする正解の手順) が
   // 入った状態で始まる. 問題のカードは, 書き出すと区間の列がどんな正解になるかを言う
   await expectRecipeOpened(page)
@@ -182,10 +182,10 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   await expect(problemCard).toContainText(
     '書き出すと、音声を 10 秒にそろえ、区間の列 segments を 0.02 秒の刻みごとのクラスにします。1 件の正解は 500 個の刻みです。',
   )
-  // 既製のモデルの名前を手元の小さな wav2vec2 に替え, そろえる秒数を音声の長さの 1 秒に直す. 区間の
+  // 学習済みのモデルの名前を手元の小さな wav2vec2 に替え, そろえる秒数を音声の長さの 1 秒に直す. 区間の
   // 正解の手順と問題のカードの刻みの数も 1 秒に合わせて変わる
   const itemCard = page.getByRole('region', { name: '1 件ごとの前処理', exact: true })
-  const itemModel = itemCard.getByLabel('既製のモデルの名前', { exact: true })
+  const itemModel = itemCard.getByLabel('学習済みのモデルの名前', { exact: true })
   await expect(itemModel).toHaveValue(DRAFT_MODEL)
   await itemModel.fill(MODEL)
   await itemModel.press('Tab')
@@ -207,7 +207,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
     { timeout: 60_000 },
   )
   // 書き出した後の「モデルを組むときの数」に, 名前とハッシュに固定したリビジョンが出る
-  const pretrainedRow = exportDataset.getByRole('row', { name: /^既製のモデル/ })
+  const pretrainedRow = exportDataset.getByRole('row', { name: /^学習済みのモデル/ })
   await expect(pretrainedRow).toContainText(MODEL)
   const revision = /リビジョン ([0-9a-f]{40})/.exec(await pretrainedRow.innerText())?.[1]
   expect(revision, '書き出したデータセットのリビジョンがハッシュではありません').toBeTruthy()
@@ -248,7 +248,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
     exact: true,
   })
   await expect(
-    project.getByText(/役割に合う雛形 pretrained_audio_segments を開きました/),
+    project.getByText(/役割に合うテンプレート pretrained_audio_segments を開きました/),
   ).toBeVisible({ timeout: 20_000 })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()
   const made = project.getByRole('region', { name: 'データセットから入力と出力を作る' })
@@ -319,7 +319,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
   const trainingTitle = await verdict.getByRole('heading').first().innerText()
   await expect(verdict).toContainText('誤った秒')
-  // 一部の微調整なので, 既製の特徴の上に頭だけ学習したモデルも比べる相手になる. 赤と黄の見出しは色を
+  // 一部の微調整なので, 学習済みの特徴の上に頭だけ学習したモデルも比べる相手になる. 赤と黄の見出しは色を
   // 決めた相手しか言わないので, 比べた相手を全て並べる本文で確かめる
   await expect(verdict.getByText(/とだけ比べています。/)).toContainText(HEAD_RIVAL)
   // 評価のタブに, クラスごとの区間の秒の表が日本語の見出しと列の名前で出て, 行はクラスごとに 1 つ.

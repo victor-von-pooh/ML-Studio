@@ -209,7 +209,7 @@ async function trainPart(page: Page, opened: string, words: ScreenWords) {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByText(/役割に合う雛形 \S+ を開きました/)).toBeVisible({
+  await expect(project.getByText(/役割に合うテンプレート \S+ を開きました/)).toBeVisible({
     timeout: 20_000,
   })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()

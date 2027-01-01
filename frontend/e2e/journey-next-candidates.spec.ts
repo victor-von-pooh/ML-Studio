@@ -37,7 +37,7 @@ test('3 つのモデルを同じ行で並べて 1 つを選び, 選んだモデ�
   const name = await problemName(page, opened)
   const projectDir = await exportAndGo(page, name, 'データの分析')
   const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
-  await solve(page, opened, name, projectDir, made, /役割に合う雛形 mlp を開きました/, false)
+  await solve(page, opened, name, projectDir, made, /役割に合うテンプレート mlp を開きました/, false)
 
   // モデルが 1 つだけのうちは, 並べる表を出さない
   await page.goto(`/themes/next?project=${opened}`)

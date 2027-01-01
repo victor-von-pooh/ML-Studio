@@ -227,7 +227,7 @@ def test_precision(
 
 def test_recall(answers: Reviewing) -> None:
     """
-    recall だけでは「使ってよい」と言わず, precision の守る線を足すと言えることを
+    recall だけでは「使ってよい」と言わず, precision のしきい値を足すと言えることを
     確かめる関数
 
     Parameters
@@ -271,7 +271,7 @@ def test_recall(answers: Reviewing) -> None:
     [
         ({"name": "recall", "line": 0.3}, "good", None),
         # 当たりの 40 行のうち 28 行を当てたので, 0.6 を守れているかは言えない
-        ({"name": "recall", "line": 0.6}, None, "守る線 (recall)"),
+        ({"name": "recall", "line": 0.6}, None, "しきい値 (recall)"),
         ({"name": "recall", "line": 0.95}, "bad", GUARD_MISSED[:3]),
         # いつも当たりを返すと 4 割しか当たらないので, 比べる相手から外れる
         ({"name": "accuracy", "line": 0.55}, "good", None),
@@ -284,7 +284,7 @@ def test_precision_guard(
     words: Optional[str],
 ) -> None:
     """
-    precision で線に届いていても, 守る線を守れているかがはっきりしなければ「使っ
+    precision で線に届いていても, しきい値を守れているかがはっきりしなければ「使っ
     てよい」と言わないことを確かめる関数
 
     Parameters
@@ -292,7 +292,7 @@ def test_precision_guard(
     answers: Reviewing
         利用者
     guard: dict[str, Any]
-        守る線
+        しきい値
     verdict: Optional[str]
         先に選んでおくはずの答え. 言い切れなければ None
     words: Optional[str]
@@ -341,7 +341,7 @@ def test_broken_guard(
     rival: tuple[str, str],
 ) -> None:
     """
-    当たりが少ない表で, 守る線を守れない「いつも外れ」を比べる相手から外し, でた
+    当たりが少ない表で, しきい値を守れない「いつも外れ」を比べる相手から外し, でた
     らめに当たりを混ぜたモデルは「使ってよい」と言わないことを確かめる関数
 
     Parameters
@@ -353,7 +353,7 @@ def test_broken_guard(
     line: float
         accuracy の使ってよい線
     guard: float
-        recall の守る線
+        recall のしきい値
     verdict: str
         先に選んでおくはずの答え
     words: Optional[str]
@@ -392,7 +392,7 @@ def test_broken_guard(
 
 def test_no_rival(answers: Reviewing) -> None:
     """
-    守る線を守れるやり方が 1 つも無ければ, 比べる相手がいないことを表に出し, 線
+    しきい値を守れるやり方が 1 つも無ければ, 比べる相手がいないことを表に出し, 線
     に届けば「使ってよい」と答えることを確かめる関数
 
     Parameters
@@ -459,7 +459,7 @@ def test_unlined_precision(
 def test_recall_of_many(answers: Reviewing) -> None:
     """
     当たりのほうが多い表でも, いつも当たりを返すやり方に recall で負けたことを理
-    由に「使えない」とは答えず, precision の守る線を勧めることを確かめる関数
+    由に「使えない」とは答えず, precision のしきい値を勧めることを確かめる関数
 
     Parameters
     ----------

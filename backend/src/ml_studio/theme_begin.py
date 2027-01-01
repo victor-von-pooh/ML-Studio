@@ -146,7 +146,7 @@ class Use(NamedTuple):
     Attributes
     ----------
     used: Optional[bool]
-        モデルの雛形が, その層から組むものになるか. 分からなければ None
+        モデルのテンプレートが, その層から組むものになるか. 分からなければ None
     drafted: bool
         データの分析の手順の下書きも, その層に合わせて作るか
     unused: Optional[str]
@@ -302,7 +302,7 @@ def read_use(view: Mapping[str, Any]) -> Use:
     ----------
     view: Mapping[str, Any]
         問題の設定の段階の GET /problems/{識別子} の値. base の example は, その層から組
-        む雛形の名前で, 使わなければ None. 段に分けた問題では, 段ごとの base を見る
+        むテンプレートの名前で, 使わなければ None. 段に分けた問題では, 段ごとの base を見る
 
     Returns
     ----------

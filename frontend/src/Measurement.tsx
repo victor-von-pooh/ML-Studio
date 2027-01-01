@@ -44,7 +44,7 @@ function ValueRow({ row, first }: { row: ReportRow; first: boolean }) {
   )
 }
 
-/** 測った結果 (良くなったかの文, 何行かどの期間で測ったか, 2 つのモデルの入力の列と学習の設定の違い, 同じ行での値, 守る線,
+/** 測った結果 (良くなったかの文, 何行かどの期間で測ったか, 2 つのモデルの入力の列と学習の設定の違い, 同じ行での値, しきい値,
  * 注意の順) */
 function ReportView({ report }: { report: Report }) {
   const names = useScreenNames()

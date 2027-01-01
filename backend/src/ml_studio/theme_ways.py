@@ -350,7 +350,7 @@ def eye_evaluation(evaluation: Evaluation) -> Evaluation:
     Returns
     ----------
     made: Evaluation
-        行の取り分けの記録も同じ評価. 測る項目は人の目で見た良さで, 数字の守る線
+        行の取り分けの記録も同じ評価. 測る項目は人の目で見た良さで, 数字のしきい値
         と測る条件は持たない
     """
     name = evaluation.name[: MAX_TEXT_CHARS - len(EYE_SUFFIX)] + EYE_SUFFIX

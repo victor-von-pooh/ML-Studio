@@ -1508,7 +1508,7 @@ EASIER_GAP = "残った行は今のやり方との差が良く出る行に偏っ
             f"{LEFT}前のモデルは 0.800 から 0.700 に下がります。残った行は"
             "やさしい行に偏っていないので、値はそのまま見ています。",
         ),
-        # 守る線の項目だけが良くなったら, その値だけを並べる
+        # しきい値の項目だけが良くなったら, その値だけを並べる
         ([SAME, EASY], "line", None, LEFT + GUARD_UP + EASIER + LINE),
         ([EASY, EASY], "line", None, LEFT + UP + GUARD_UP + EASIER + LINE),
         ([EASY, HARD], "line", None, LEFT + UP + EASIER + LINE),

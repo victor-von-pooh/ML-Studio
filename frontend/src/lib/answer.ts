@@ -128,7 +128,7 @@ export interface Report {
   metric: string
   better: Better
   rows: ReportRow[]
-  /** 守る線の文 */
+  /** しきい値の文 */
   guards: string[]
   /** 読むときの注意 */
   notes: string[]

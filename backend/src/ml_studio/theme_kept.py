@@ -34,7 +34,7 @@ from ml_studio.theme_records import (
 from ml_studio.theme_reports import class_name, shown_metric
 from ml_studio.theme_units import data_unit, worded
 
-# 書いていなかった項目の書き方 (守る線は, 欄ごと足したり消したりする)
+# 書いていなかった項目の書き方 (しきい値は, 欄ごと足したり消したりする)
 EMPTY = "空欄"
 NOTHING = "「無し」"
 
@@ -185,12 +185,12 @@ def guard_text(
     guards: Sequence[Guard], written: bool = False
 ) -> Optional[str]:
     """
-    守る線を 1 つの文にする関数
+    しきい値を 1 つの文にする関数
 
     Parameters
     ----------
     guards: Sequence[Guard]
-        守る線
+        しきい値
     written: bool = False
         項目を, 直す欄に書く名前のまま出すか. 偽なら画面の名前
 
@@ -355,8 +355,8 @@ def evaluation_changes(
         shown = guard_text(before.guards)
         if shown == guard_text(now.guards):
             shown = written
-        was = f"守る線が{shown or NOTHING}"
-        back = f"守る線を{written or NOTHING}に"
+        was = f"しきい値が{shown or NOTHING}"
+        back = f"しきい値を{written or NOTHING}に"
         changes.append(Change(MEASURED, was, back))
 
     return changes or [Change(MEASURED, f"評価の中身が{OTHERWISE}")]

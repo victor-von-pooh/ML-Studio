@@ -60,7 +60,7 @@ ml:
 - 表のキーの `ml.parts.N` は, 段の並び (`ml.parts`) の N 番目の段を指す. 段が 1 つなら `ml.parts` の並びに段を 1 つだけ書く
 - 形のバージョン (`format_version`) は省ける. 省くと今のバージョンとして読む
 - 作った時刻と直した時刻 (`created_at`, `updated_at`) は省ける. 省くと取り込んだ時刻が入る
-- 値は 12 章の表の「書き方」の列に合わせる. 文で答える問いに数字だけを書くときは引用符で囲み, 真偽は引用符を付けずに `true` か `false` と書く. 当たりのクラス (`positive`) などは, 数を書くと「文字列にしてください」と出る. 多くの問いは形が違っても知らせずに受けるので, 書いた後に表と見比べる
+- 値は 12 章の表の「書き方」の列に合わせる. 文で答える問いに数字だけを書くときは引用符で囲み, 真偽は引用符を付けずに `true` か `false` と書く. 陽性クラス (`positive`) などは, 数を書くと「文字列にしてください」と出る. 多くの問いは形が違っても知らせずに受けるので, 書いた後に表と見比べる
 - YAML のエイリアス (`*名前`) は使えない
 
 ## 3. 書く項目と書かなくてよい項目
@@ -322,14 +322,14 @@ verification:
 | `issue.guard.name` | 引き換えに悪くしてはいけない数字はありますか (ガードレール指標) | 文 | 任意 |  |
 | `issue.guard.unit` | その数字の単位は何ですか | 文 | 任意 |  |
 | `issue.guard.better` | ガードレール指標は小さいほど良いですか、大きいほど良いですか | 選べる値の 1 つ | 必須 | `lower` (小さいほど良い), `higher` (大きいほど良い) |
-| `issue.guard.line` | どこまでなら許せますか (守る線) | 数 | 必須 |  |
+| `issue.guard.line` | どこまでなら許せますか (しきい値) | 数 | 必須 |  |
 | `issue.guard.measure` | どう測りますか | 文 | 任意 |  |
 
 ### 3 の節: 課題の分解
 
 | キー | 問い | 書き方 | 必須 | 選べる値 |
 | --- | --- | --- | --- | --- |
-| `decomposition` | 課題を生んでいる要因と、打ち手は何ですか | 要因と打ち手の並び (見本を参照) | 必須 |  |
+| `decomposition` | 課題を生んでいる要因と、施策は何ですか | 要因と施策の並び (見本を参照) | 必須 |  |
 
 ### 4 の節: 決めること
 
@@ -345,23 +345,23 @@ verification:
 | --- | --- | --- | --- | --- |
 | `ml.use` | 機械学習を使いますか | true か false | 必須 | `true` (はい), `false` (いいえ) |
 | `ml.reason` | そう決めた理由は何ですか | 文 | 必須 |  |
-| `ml.parts.N.keeps` | 何が手元に残れば、次に進めますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 必須 | `answers` (1 件ごとの答え), `work` (生成物), `scene` (観測の元になった状態), `solution` (良い解), `behavior` (動き方), `representation` (表現), `model` (モデル), `system` (複数の部品をつないだシステム), `foundation` (後の開発で使うもの), `finding` (分かったこと) |
+| `ml.parts.N.keeps` | 何が手元に残れば、次に進めますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 必須 | `answers` (1 件ごとの答え), `work` (生成物), `scene` (観測の元になった状態), `solution` (良い解), `behavior` (方策), `representation` (表現), `model` (モデル), `system` (複数の部品をつないだシステム), `foundation` (後の開発で使うもの), `finding` (分かったこと) |
 | `ml.parts.N.receives` | 何を受け取りますか | 文 | 任意 |  |
 | `ml.parts.N.what` | 何を出させますか | 文 | 必須 |  |
-| `ml.parts.N.materials` | 材料の種類はどれですか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `table` (表), `series` (時系列), `events` (イベントのログ), `image` (画像), `video` (動画), `capture` (カメラの位置と深度が分かる撮影), `wave` (音声や波形), `signal` (計測の生データ), `points` (点群), `geometry` (メッシュや図面), `graph` (グラフ), `field` (場), `text` (テキスト), `code` (コードや数式), `molecule` (分子や結晶), `trajectory` (軌跡), `model` (学習済みのモデル), `environment` (環境やシミュレータ), `rules` (数式や制約だけ) |
-| `ml.parts.N.arrival` | 材料と答えは、どのように届きますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `each` (1 件ごとに答えがある), `bag` (まとまりにだけ答えがあり、中の 1 つずつには無い), `whole` (データ全体で答えが 1 つだけある), `interactive` (答えは対話や操作の中で決まる), `single` (対象の 1 件だけに当てはめる), `stream` (途切れずに届く), `late` (正解が後から分かる), `varying` (1 件ごとに数や次元が違う), `unpaired` (入力と正解の対がそろわない), `sparse` (観測に抜けが多い) |
+| `ml.parts.N.materials` | 入力データの種類はどれですか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `table` (表), `series` (時系列), `events` (イベントのログ), `image` (画像), `video` (動画), `capture` (カメラの位置と深度が分かる撮影), `wave` (音声や波形), `signal` (計測の生データ), `points` (点群), `geometry` (メッシュや図面), `graph` (グラフ), `field` (場), `text` (テキスト), `code` (コードや数式), `molecule` (分子や結晶), `trajectory` (軌跡), `model` (学習済みのモデル), `environment` (環境やシミュレータ), `rules` (数式や制約だけ) |
+| `ml.parts.N.arrival` | 入力データと答えは、どのように届きますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `each` (1 件ごとに答えがある), `bag` (まとまりにだけ答えがあり、中の 1 つずつには無い), `whole` (データ全体で答えが 1 つだけある), `interactive` (答えは対話や操作の中で決まる), `single` (対象の 1 件だけに当てはめる), `stream` (途切れずに届く), `late` (正解が後から分かる), `varying` (1 件ごとに数や次元が違う), `unpaired` (入力と正解の対がそろわない), `sparse` (観測に抜けが多い) |
 | `ml.parts.N.shapes` | どんな形で出しますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `class` (クラス), `value` (連続値), `distribution` (分布), `score` (スコア), `dense` (位置ごとのクラス), `map` (位置ごとの値), `located` (箇所の指定), `latent` (潜在ベクトル), `tokens` (トークンの列), `text` (テキスト), `series` (時系列や波形), `image` (画像や動画), `set` (集合やグループ), `order` (順列やルート), `assignment` (割り当てや対応), `graph` (グラフや木), `field` (場を表す関数), `three_d` (3D の形), `drawing` (図面や CAD の操作列), `program` (プログラムや数式), `motion` (動作の系列), `plan` (計画や手順), `weights` (モデルの重み), `dataset` (データセット), `environment` (環境) |
 | `ml.parts.N.traits` | 出すものに付けたい条件はありますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `uncertainty` (不確かさを付ける), `conditioned` (指示や条件に合わせて変える), `several` (何通りも出す), `mixed` (形の違う出力どうしを整合させる), `streaming` (逐次に出す), `lawful` (必ず満たす制約がある) |
 | `ml.parts.N.clues` | 何を手がかりに学びますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `labels` (正解がある), `weak` (弱い正解), `self` (データ自身), `formula` (数式や観測の仕組み), `simulation` (計算の結果), `reward` (報酬や目的関数), `human` (人の実演や好み), `teacher` (別のモデルや検証器), `experiment` (実験や介入の記録), `prior` (置く仮定や事前の知識), `unlearned` (学ばない) |
-| `ml.parts.N.role` | 学習のコードは、どの雛形から始めますか | 選べる値の 1 つ | 必須 | `predict` (予測する), `generate` (生成する), `rank` (ランキング), `group` (クラスタリング), `effect` (効果を見積もる), `act` (観測から動作を決める), `compose` (式で組み立てる), `own` (合う雛形は無い) |
+| `ml.parts.N.role` | 学習のコードは、どのテンプレートから始めますか | 選べる値の 1 つ | 必須 | `predict` (予測する), `generate` (生成する), `rank` (ランキング), `group` (クラスタリング), `effect` (効果を見積もる), `act` (観測から動作を決める), `compose` (式で組み立てる), `own` (合うテンプレートは無い) |
 | `ml.parts.N.movable` | 変えてよいものと、その範囲は何ですか | 文 | 任意 |  |
-| `ml.parts.N.builds` | どう作りますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `ready` (事前の学習をしないで使う), `scratch` (一から学習する), `adapt` (既製のモデルを合わせる), `staged` (多段階で学ぶ), `search` (探索と学習を行き来する), `interact` (環境の中で学ぶ), `federated` (分散したまま学ぶ), `continual` (運用しながら継続学習する) |
+| `ml.parts.N.builds` | どう作りますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `ready` (事前の学習をしないで使う), `scratch` (一から学習する), `adapt` (学習済みのモデルを合わせる), `staged` (多段階で学ぶ), `search` (探索と学習を行き来する), `interact` (環境の中で学ぶ), `federated` (分散したまま学ぶ), `continual` (運用しながら継続学習する) |
 | `ml.parts.N.unit` | 1 件の単位は何ですか | 選べる値の 1 つ | 必須 | `row` (行), `bundle` (まとまり), `pair` (対), `query` (要求と候補の組), `collection` (集まり), `window` (まとめる期間) |
 | `ml.parts.N.output` | 出力の形は何ですか | 選べる値の 1 つ | 必須 | `class` (クラス), `value` (値), `distribution` (分布), `region` (領域), `boxes` (バウンディングボックス), `position` (座標), `shape` (3D の形), `text` (文), `structured` (構造化された生成物), `image` (画像), `table` (表), `ranking` (順位), `cluster` (グループ), `effect` (行動ごとの差), `action` (行動), `segments` (時間の区間), `audio` (音声), `array` (数値の配列) |
 | `ml.parts.N.target.source` | 正解は誰が、いつ、どう確定させますか (正解の出どころ) | 選べる値の 1 つ | 必須 | `column` (データの列), `files` (対のファイル), `self` (自分自身), `none` (無い), `few` (少し), `process` (今の処理の出力), `objective` (目的の式), `feedback` (行動の結果), `intervention` (介入の記録), `human` (人の判断と好み), `instruction` (指示) |
 | `ml.parts.N.target.process.name` | 正解を作る今の処理の名前は何ですか | 文 | 必須 |  |
 | `ml.parts.N.target.process.settings` | その処理の設定は何ですか | 文 | 任意 |  |
-| `ml.parts.N.method` | どう作りますか (作り方) | 選べる値の 1 つ | 必須 | `head` (既製の特徴の上に頭だけ学習), `partial` (一部を微調整), `finetune` (全体を微調整), `scratch` (一から学習) |
+| `ml.parts.N.method` | どう作りますか (作り方) | 選べる値の 1 つ | 必須 | `head` (学習済みの特徴の上に頭だけ学習), `partial` (一部を微調整), `finetune` (全体を微調整), `scratch` (一から学習) |
 | `ml.parts.N.target.kind` | 正解 (出力) の種類は何ですか | 選べる値の 1 つ | 必須 | `column` (表の列), `mask` (画像の領域), `boxes` (バウンディングボックス), `point_labels` (点ごとのクラス), `point_cloud` (点群), `position` (座標), `text` (文), `structured` (構造化された生成物), `image` (画像), `table` (表), `anomaly` (異常か正常か), `demand` (予測期間の需要), `action` (行動), `segments` (時間の区間), `audio` (音声), `array` (数値の配列) |
 | `ml.parts.N.autonomous` | 機械学習が続けて自分で行動を選びますか (方策) | true か false | 任意 | `true` (はい), `false` (いいえ) |
 | `ml.parts.N.collect` | 行動の結果のデータはどう集めますか | 選べる値の 1 つ | 任意 | `log` (今ある記録から), `online` (実際に試しながら集める), `simulator` (シミュレータで試して集める) |
@@ -422,7 +422,7 @@ verification:
 | `ml.parts.N.target.extra` | 目的変数の他にも、まとめて予測する列はありますか | 列の名前の並び | 任意 |  |
 | `ml.parts.N.target.frame` | 座標はどの座標系で書かれていますか | 選べる値の 1 つ | 必須 | `pixel` (画像の画素の座標), `normalized` (画像の幅と高さで割った 0 から 1 の座標), `robot` (ロボットの座標), `pointcloud` (入力の点群の座標) |
 | `ml.parts.N.group_column` | 同じ相手の行をまとめる列はどれですか (分割をまたがせない) | 列の名前 | 任意 |  |
-| `ml.parts.N.positive` | 当たりのクラスはどれですか (2 クラスの分類で行動を決める場合) / 当たりのクラスはどれですか (2 クラスの分類の場合) | 文 | 任意 |  |
+| `ml.parts.N.positive` | 陽性クラスはどれですか (2 クラスの分類で行動を決める場合) / 陽性クラスはどれですか (2 クラスの分類の場合) | 文 | 任意 |  |
 | `ml.parts.N.time_column` | 時刻の列はどれですか | 列の名前 | 必須 |  |
 | `ml.parts.N.split_time_column` | 時刻の順で分けて確かめるなら、その時刻の列はどれですか | 列の名前 | 任意 |  |
 | `ml.parts.N.series_by` | 系列を分ける列はどれですか (複数の系列が並ぶ場合) | 列の名前の並び | 任意 |  |
@@ -435,8 +435,8 @@ verification:
 | `ml.parts.N.compose.uses` | 学習の後に使う値は何ですか | 文 | 任意 |  |
 | `ml.parts.N.compose.together` | どの列の値が同じ件を、まとめて分けますか (分割をまたがせない) | 列の名前 | 任意 |  |
 | `ml.parts.N.baseline` | 機械学習を使わない比べる相手は何ですか / 比べる相手は何ですか | 文 | 必須 |  |
-| `ml.parts.N.consumer` | 出力を誰が (何が) 使いますか | 選べる値の 1 つ | 任意 | `human` (人が見て決める), `rule` (決まりで自動に決める), `system` (後段の仕組みに渡す), `model` (後段の機械学習に渡す), `deliver` (そのまま届ける) |
-| `ml.parts.N.downstream` | 後段は何で、出力に何を求めますか | 文 | 任意 |  |
+| `ml.parts.N.consumer` | 出力を誰が (何が) 使いますか | 選べる値の 1 つ | 任意 | `human` (人が見て決める), `rule` (決まりで自動に決める), `system` (下流の仕組みに渡す), `model` (下流の機械学習に渡す), `deliver` (そのまま届ける) |
+| `ml.parts.N.downstream` | 下流は何で、出力に何を求めますか | 文 | 任意 |  |
 | `ml.parts.N.type` | この段に近い型はどれですか | 選べる値の 1 つ | 任意 | `forecasting` (時系列予測), `classification` (クラス分類), `uplift` (アップリフトモデリング), `manual` (どれにも近くない) |
 | `ml.parts.N.id` | この段の名前は何ですか | 文 | 必須 |  |
 | `ml.parts.N.from` | 前の段の出力のどれを、この段の入力に使いますか | part, output, column の組の並び (見本を参照) | 必須 |  |
@@ -479,7 +479,7 @@ verification:
 
 | キー | 問い | 書き方 | 必須 | 選べる値 |
 | --- | --- | --- | --- | --- |
-| `ml.parts.N.checks` | 何が言えれば納得できますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `truth` (正解と比べる), `downstream` (後段のタスクで測る), `run` (動かして測る), `gap` (既知の最良や下界との差を見る), `rules` (制約や検証器に通るかを見る), `distribution` (生成したものの分布を見る), `calibration` (不確かさが正しいかを見る), `adherence` (指示や入力にどれだけ合うかを見る), `people` (人が評価する), `cost` (質と費用の引き換えを見る), `stress` (条件をずらして見る), `retention` (前に出来たことが落ちないかを見る), `trial` (使った場合と使わない場合を比べる), `trust` (測り方や正解そのものが信用できるかを見る) |
+| `ml.parts.N.checks` | 何が言えれば納得できますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `truth` (正解と比べる), `downstream` (下流のタスクで測る), `run` (動かして測る), `gap` (既知の最良や下界との差を見る), `rules` (制約や検証器に通るかを見る), `distribution` (生成したものの分布を見る), `calibration` (不確かさが正しいかを見る), `adherence` (指示や入力にどれだけ合うかを見る), `people` (人が評価する), `cost` (質と費用の引き換えを見る), `stress` (条件をずらして見る), `retention` (前に出来たことが落ちないかを見る), `trial` (使った場合と使わない場合を比べる), `trust` (測り方や正解そのものが信用できるかを見る) |
 | `ml.parts.N.truth` | 比べられる正解はありますか | 選べる値の 1 つ | 任意 | `solid` (信用できる正解がある), `weak` (あるが、足りないか怪しい), `none` (無い) |
 | `ml.parts.N.held` | 学習に使わずに、何を隠して確かめますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `items` (一部のサンプル), `time` (時期), `place` (場所), `subject` (人や個体), `kind` (種類や対象), `environment` (環境) |
 | `ml.parts.N.evaluation.metric` | 最も良いモデルを何で選びますか | 選べる値の 1 つ | 必須 | `accuracy`, `loss` (cross-entropy loss), `mae`, `rmse`, `reward` (報酬), `si_sdr` (SI-SDR), `iou`, `chamfer` (Chamfer 距離), `cer`, `segment_error` (区間の誤り率), `bleu`, `chrf`, `pass_rate` (要件を満たした割合), `miou`, `map`, `position_error` (平均位置誤差), `within_tolerance` (許容範囲に入った割合), `success_rate` (成功率), `fid`, `column_distance` (作った表と本物の表の列ごとの分布の近さ), `average_precision` (PR-AUC), `precision_at_k` (Precision@K), `recall_at_k` (Recall@K), `ndcg`, `silhouette` (シルエット係数), `qini` (Qini 係数), `other` (その他) |

@@ -200,7 +200,7 @@ def test_clear_loss(answers: Gaining) -> None:
     ("reason", "chosen"),
     [
         (BETTER, "split"),
-        # 前のモデルが守る線を割っていれば, 得が減っても戻せない
+        # 前のモデルがしきい値を割っていれば, 得が減っても戻せない
         (OTHER_GUARD_MISSED.format(name="recall"), "first"),
     ],
 )

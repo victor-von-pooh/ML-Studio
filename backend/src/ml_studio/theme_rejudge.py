@@ -153,7 +153,7 @@ def rejudged_usable(
     Returns
     ----------
     answer: dict[str, Any]
-        守る線, 使ってよい線, 今のやり方, 簡単なやり方の順に見た答え
+        しきい値, 使ってよい線, 今のやり方, 簡単なやり方の順に見た答え
     """
     answer = dict(reply["answer"])
     metrics = reply["measurement"]["metrics"]
@@ -202,7 +202,7 @@ def rejudged_simple(reply: Mapping[str, Any]) -> dict[str, Any]:
     Parameters
     ----------
     reply: Mapping[str, Any]
-        幅を広げた返事. 守る線をはっきり守れていないものは渡さない
+        幅を広げた返事. しきい値をはっきり守れていないものは渡さない
 
     Returns
     ----------
@@ -272,7 +272,7 @@ def rejudged_choice(
     Returns
     ----------
     answer: dict[str, Any]
-        守る線, 気にしない範囲, 差の向きの順に見た答え
+        しきい値, 気にしない範囲, 差の向きの順に見た答え
     """
     first, gap = reply["measurement"], reply.get("gap") or gap_view(None)
     models = {"first": first, "second": reply["other"]["measurement"]}
@@ -305,7 +305,7 @@ def rejudged_choice(
         else:
             missing = [] if identical else [gap["reason"] or WIDE_DIFFERENCE]
             missing += [SET_MARGIN] if margin is None else []
-    # (選ぶものが無いか, 差が無ければ, 両方の守る線を見る)
+    # (選ぶものが無いか, 差が無ければ, 両方のしきい値を見る)
     chosen = [found] if found in states else [*states]
     unsure = [text for name in chosen for text in states[name][1]]
     missing = [*missing, *dict.fromkeys(unsure)]

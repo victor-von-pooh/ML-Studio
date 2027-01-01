@@ -76,7 +76,7 @@ def is_growing(missing: str, unit: str) -> bool:
     Returns
     ----------
     growing: bool
-        GROWING の 1 つに, 守る線の名前を入れたものと同じか
+        GROWING の 1 つに, しきい値の名前を入れたものと同じか
     """
     growing = any(
         re.fullmatch(
