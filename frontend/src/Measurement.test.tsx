@@ -129,7 +129,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     )
     press('書いた文を使う')
     expect(screen.queryByRole('alert')).toBeNull()
-    // 自動では入らなかった注意は, 押すと限界の最後に足す
+    // 自動では入らなかった注意は押すと限界の最後に足す
     press('この注意を限界に足す')
     expect(box('限界 1')).toHaveValue('先に書いた限界')
     expect(box('限界 2')).toHaveValue('評価に使う行が少ないので、幅が広めです。')
@@ -171,7 +171,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     ])
     for (const text of [
       'どのモデルも学習に使っていない、評価用の同じ 598 行で測りました。',
-      '守る線「時間」は、測っていません。',
+      '守る線「時間」は測っていません。',
       '幅は 90% 信頼区間です。',
       /^前のモデルと同じ行で測った結果から下書きを入れました。/,
     ])
@@ -218,7 +218,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     // 推論の結果はあるので, 推論の段階へは戻さない
     expect(screen.queryByRole('link', { name: '推論の段階を開く' })).toBeNull()
     expect(
-      screen.getByText('まだ答えを確定できません。足りないものは、上の「答え」に書いています。'),
+      screen.getByText('まだ答えを確定できません。足りないものは上の「答え」に書いています。'),
     ).toBeInTheDocument()
     press('「どうなっているか」に替える')
     await waitFor(() => expect(asked()).toHaveLength(2))
@@ -417,7 +417,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     write('線', '0.3')
     await waitFor(() => expect(radio('使えない')).toBeChecked())
     expect(
-      screen.getByText('自分で書いた限界は、新しい下書きに替えても残ります。'),
+      screen.getByText('自分で書いた限界は新しい下書きに替えても残ります。'),
     ).toBeInTheDocument()
     press('新しい下書きに替える')
     expect(screen.queryByRole('alert')).toBeNull()
@@ -449,7 +449,7 @@ describe('前のモデルと同じ行で測るとき', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(
         '測った結果から言えることが変わりました。変わる前の下書きを見て書いた文が残っています。',
       )
-      expect(screen.queryByText(/^自分で書いた限界は、/)).toBeNull()
+      expect(screen.queryByText(/^自分で書いた限界は/)).toBeNull()
       press('確定する')
       expect(await screen.findByTestId('field-error')).toBeInTheDocument()
       expect(confirmed()).toHaveLength(0)
@@ -464,7 +464,7 @@ describe('前のモデルと同じ行で測るとき', () => {
   })
 })
 
-it('線の欄と差の範囲の欄は, 測る項目を比較の表と同じ名前で出す', async () => {
+it('線の欄と差の範囲の欄は測る項目を比較の表と同じ名前で出す', async () => {
   const theme = measuringOf().theme!
   const evaluations = [takenOf({ metric: { name: 'mae', better: 'lower' } })]
   await open([measuringOf({ theme: { ...theme, evaluations } })], [[200, measuredOf()]])
@@ -521,7 +521,7 @@ describe('答えを確定した後に見直すとき', () => {
     // 前の答えに書き足した限界も, 黙って消さない
     const missing = () => screen.getByText('夜は確かめていない。').closest('ul')!.children
     expect(missing()).toHaveLength(1)
-    // 比較の注意は, 消しても前の答えの限界としては重ねて出さない
+    // 比較の注意は消しても前の答えの限界としては重ねて出さない
     const note = '評価に使う行が少ないので、幅が広めです。'
     write('限界 1', '')
     expect(screen.getByRole('button', { name: 'この注意を限界に足す' })).toBeInTheDocument()
@@ -651,7 +651,7 @@ describe('前のモデルと同じ行で測れないとき', () => {
     const { asked, confirmed } = await open([measuringOf()], [[200, failed(reason)]])
     expect(await screen.findByText(reason)).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
-    const decide = '答えは、推論の結果の判定から決めてください。'
+    const decide = '答えは推論の結果の判定から決めてください。'
     expect(screen.getByText(decide)).toBeInTheDocument()
     expect(screen.getByText(/^推論の結果から下書きを入れました。/)).toBeInTheDocument()
     expect(box('分かったこと')).toHaveValue(sourceOf().draft.answer)
@@ -752,7 +752,7 @@ describe('前のモデルと同じ行で測れないとき', () => {
     fireEvent.click(radio('どれにするか'))
     await waitFor(() => expect(asked()).toHaveLength(2))
     expect(await screen.findByText('比べられていません。')).toBeInTheDocument()
-    expect(screen.queryByText('答えは、推論の結果の判定から決めてください。')).toBeNull()
+    expect(screen.queryByText('答えは推論の結果の判定から決めてください。')).toBeNull()
     expect(screen.getByRole('button', { name: 'もう一度測る' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
   })
@@ -834,7 +834,7 @@ describe('前のモデルと同じ行で測れないとき', () => {
 })
 
 describe('前のモデルが無い 1 つ目の問いを測るとき', () => {
-  const lateLine = '使ってよい線は、測った結果を見てから決めました。'
+  const lateLine = '使ってよい線は測った結果を見てから決めました。'
   const evaluation = { metric: { name: '誤差', better: 'lower' } }
 
   it('学習に使っていない行で測った数を出し, 前のモデルの話をしない', async () => {
@@ -969,7 +969,7 @@ describe('前のモデルが無い 1 つ目の問いを測るとき', () => {
       expect(sent.metric).toEqual({ name: '見落とし', better: 'higher' })
     })
 
-    it('テーマに付いた後は, 決めたクラスの名前を出し, 選び直させない', async () => {
+    it('テーマに付いた後は決めたクラスの名前を出し, 選び直させない', async () => {
       const metric = { name: 'iou', better: 'higher' as const, positive: classes[0]! }
       const theme = themeOf({ evaluations: [takenOf({ metric })] })
       await open([measuringOf({ theme })], [[200, measuredOf()]])
@@ -997,11 +997,11 @@ describe('前のモデルが無い 1 つ目の問いを測るとき', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('評価用の行では測れませんでした。')
     expect(alert).toHaveTextContent(reason)
-    expect(alert).toHaveTextContent('答えは、推論の結果の判定から決めてください。')
+    expect(alert).toHaveTextContent('答えは推論の結果の判定から決めてください。')
     fireEvent.click(radio('どれにするか'))
     await waitFor(() => expect(asked()).toHaveLength(2))
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '答えは、推論の結果の判定から決めてください。',
+      '答えは推論の結果の判定から決めてください。',
     )
     // 比べる前のモデルが無いので, 気にしない差の範囲は聞かない
     expect(screen.queryByRole('textbox', { name: '気にしない差の範囲' })).toBeNull()
@@ -1120,6 +1120,6 @@ describe('学習に使っていない新しい期間で測るとき', () => {
     await open([measuringOf({ ...period, theme })], [[200, measuredOf(parts)]])
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(`前のモデルと同じ期間で測れませんでした。${reason}`)
-    expect(alert).toHaveTextContent('答えは、推論の結果の判定から決めてください。')
+    expect(alert).toHaveTextContent('答えは推論の結果の判定から決めてください。')
   })
 })

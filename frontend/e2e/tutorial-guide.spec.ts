@@ -227,14 +227,14 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
       made = problemId(page)
       await expectAhead(page, bubble)
     }
-    // 9 の節に答えて終えた後は, 9 の節で最後に押した所でなく, 次の手順で最初に押す節の一覧の 5 の節を光らせる
+    // 9 の節に答えて終えた後は 9 の節で最後に押した所でなく, 次の手順で最初に押す節の一覧の 5 の節を光らせる
     if (CHAPTER3_GUIDE[index + 1]!.lines[0] === '5 の節を開きます。')
       await spotlightAround(
         page,
         page.getByRole('navigation', { name: '問いの節' }).getByRole('button', { name: /^5\b/ }),
       )
     // ファイルを選ぶ区切りと読み方を決める区切りは同じ手順にあるので, 「次へ」を待つ間は読み方を決めるダイアログが
-    // 閉じていて, 最後に押す「この読み方で読む」は光らない. 1 段目のデータを入れた後は, 次の手順で最初に押す
+    // 閉じていて, 最後に押す「この読み方で読む」は光らない. 1 段目のデータを入れた後は次の手順で最初に押す
     // 「調整する」(欄が開いていれば, 最初に入れる「足す段の名前」) を光らせる
     if (picks(index)) {
       await expect(page.getByRole('dialog', { name: /^読み方を決める/ })).toHaveCount(0)
@@ -247,7 +247,7 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
     if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
   }
 
-  // 最後の手順は, 2 つの段を書き出してデータの分析の段階へ移った所で, 最後の文を出し, 「次へ」を出さずに止まる
+  // 最後の手順は 2 つの段を書き出してデータの分析の段階へ移った所で, 最後の文を出し, 「次へ」を出さずに止まる
   await expect(page).toHaveURL(/\/data[/?]/)
   await expect(bubble.getByRole('button', { name: '案内を閉じる' })).toBeVisible(STEP_DONE)
   await expect(bubble).toContainText(CHAPTER3_GUIDE[total - 1]!.lines.at(-1)!)
@@ -515,7 +515,7 @@ test('画面を操作しない章 (0 章, 1 章, 2 章, 7 章, 付録) を「次
           page,
           page.getByTestId('tutorial-panel').getByRole('button', { name: '次の章' }),
         )
-      // 付録の見出しの手順は, 開いた説明の中の, その見出しの答えを光らせて止まる
+      // 付録の見出しの手順は開いた説明の中の, その見出しの答えを光らせて止まる
       if (position === '付録' && index < steps.length - 1)
         await spotlightAround(
           page,

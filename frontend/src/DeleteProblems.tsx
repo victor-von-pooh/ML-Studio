@@ -129,7 +129,7 @@ export function DeleteProblemsDialog({
       : [],
   )
   const removable = projects.some((folder) => folder.reason === null)
-  // 1 つの問題は, 数えられないか途中の処理があれば消さない. まとめて消すときは, 消せる問題だけを消す
+  // 1 つの問題は数えられないか途中の処理があれば消さない. まとめて消すときは, 消せる問題だけを消す
   const canDelete =
     phase.kind === 'ready' && ready.length > 0 && (!single || ready.length === targets.length)
 
@@ -263,7 +263,7 @@ export function DeleteProblemsDialog({
                 <TriangleAlert size={16} className="shrink-0" aria-hidden />
                 {single
                   ? '途中の処理があるので、今は消せません。'
-                  : '途中の処理がある問題は、消さずに残します。'}
+                  : '途中の処理がある問題は消さずに残します。'}
               </p>
               {busy.map((item) => (
                 <p key={`${item.id}-${item.stage}`}>
@@ -389,7 +389,7 @@ export function DeleteProblemsDialog({
                 {removable
                   ? `実験と重みが入っているフォルダです。印を付けたときだけ、フォルダごと消えます。${
                       projects.some((folder) => folder.reason !== null)
-                        ? '理由が出ているフォルダは、印を付けても残ります。'
+                        ? '理由が出ているフォルダは印を付けても残ります。'
                         : ''
                     }`
                   : '次のフォルダは消しません。'}

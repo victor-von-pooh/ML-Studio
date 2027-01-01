@@ -65,7 +65,7 @@ async function openDenoiseProblem(page: Page): Promise<string> {
     data: { path: `${SAMPLE_DATA}/${FOLDER}` },
   })
   expect(attached.ok(), `${FOLDER} のフォルダを入れられませんでした`).toBe(true)
-  // 正解の表を置いた音声のフォルダは, 読み込みが正解の表の列 (正解の音声の列 clean) を作る
+  // 正解の表を置いた音声のフォルダは読み込みが正解の表の列 (正解の音声の列 clean) を作る
   const { questions } = (await attached.json()) as {
     questions: { id: string; value: unknown }[]
   }
@@ -194,7 +194,7 @@ test('一から学習して音声の雑音を除く課題を 5 つの段階で�
     '学習のプロジェクトへ書き出しました',
     { timeout: 60_000 },
   )
-  // 問題のカードは, 書き出したデータセットの音声の正解 (正解の音声の列, チャンネル数, 1 件の正解の形) を出す
+  // 問題のカードは書き出したデータセットの音声の正解 (正解の音声の列, チャンネル数, 1 件の正解の形) を出す
   const samples = RATE * SECONDS
   const audioRows = problemCard.getByRole('table', { name: '音声の正解', exact: true })
   await expect(

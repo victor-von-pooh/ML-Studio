@@ -52,7 +52,7 @@ const LIST_WAIT_MS = 15_000
 
 /**
  * 問題 1 件の応答から識別子と名前だけを取り出す (ML-Studio は問題の設定の形を読まない).
- * 段は, 一覧では名前の並び, 1 件の応答では名前を持つ値の並び
+ * 段は一覧では名前の並び, 1 件の応答では名前を持つ値の並び
  */
 function toItem(row: unknown): ProjectItem | null {
   if (!row || typeof row !== 'object') return null
@@ -103,7 +103,7 @@ export function useProjects(): Projects {
   const [turn, setTurn] = useState(0)
   // 最後に頼まれた読み直しの番号
   const latest = useRef(0)
-  // 読んでいる途中か. 途中に頼まれた読み直しは, 重ねずに読み終えてから 1 回だけ読む
+  // 読んでいる途中か. 途中に頼まれた読み直しは重ねずに読み終えてから 1 回だけ読む
   // (取り消してもサーバーは計算を続けるので, 重ねると後の読み直しほど遅くなるため)
   const reading = useRef(true)
   // 読み始めた時刻と回数
@@ -120,7 +120,7 @@ export function useProjects(): Projects {
     startedAt.current = Date.now()
     starts.current += 1
     const start = starts.current
-    // ここまでに頼まれた読み直しは, この 1 回で済む
+    // ここまでに頼まれた読み直しはこの 1 回で済む
     const version = latest.current
     // 待つ読み直しの番号がこの読み直しまでの相手に一覧を渡し, 途中に頼まれた分があれば読む
     const settle = (loaded: ProjectItem[] | null) => {
@@ -143,7 +143,7 @@ export function useProjects(): Projects {
           )
         const body = toItems(await response.json())
         if (controller.signal.aborted) return
-        // 読み始めた後に足した問題は, この一覧にまだ無いことがあるので残す
+        // 読み始めた後に足した問題はこの一覧にまだ無いことがあるので残す
         added.current = added.current.filter((entry) => entry.starts >= start)
         const loaded = withAdded(body, added.current)
         setItems(loaded)

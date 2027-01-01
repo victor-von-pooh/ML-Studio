@@ -506,7 +506,7 @@ export function ReviewBox({
   )
 }
 
-/** 読めないことか, 思ったとおりに進まなかったことを知らせる囲み (`tone` は, 直すことが必要なら `bad`) */
+/** 読めないことか, 思ったとおりに進まなかったことを知らせる囲み (`tone` は直すことが必要なら `bad`) */
 export function Alert({
   tone = 'note',
   title,

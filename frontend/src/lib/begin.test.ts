@@ -101,7 +101,7 @@ describe('選んだ層から始めた問いのカードに出す文', () => {
 
   it('どの層から始め, その層を何のデータで選んだかと, 入れられなかった理由を出す', () => {
     const from =
-      'someone/speech の層 8 から始めた問題です。この層は、データ (voices) で測って選びました。'
+      'someone/speech の層 8 から始めた問題です。この層はデータ (voices) で測って選びました。'
     expect(begunNotes(theme, { begun, problem })).toEqual([from])
     const left = 'データを入れられませんでした。'
     const unset = '層を書けませんでした。'

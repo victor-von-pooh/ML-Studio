@@ -85,8 +85,8 @@ async function detailOf(response: Response): Promise<string | null> {
  *
  * --mobile の起動かを先に読み (読めなかったときも出さない), 起動のときだけ一覧を読む
  * (載っていない一覧を呼んで 404 を出さないため). 一覧を読めなかったとき
- * (通信の失敗など) は, 最初なら出さず, 一度読めた後なら前の一覧を残して理由を出す.
- * 読めた後は, 画面が見えている間だけ REFRESH_MS ごとに読み直す
+ * (通信の失敗など) は最初なら出さず, 一度読めた後なら前の一覧を残して理由を出す.
+ * 読めた後は画面が見えている間だけ REFRESH_MS ごとに読み直す
  */
 export function useMobileDevices(): MobileDevices {
   const [available, setAvailable] = useState(false)

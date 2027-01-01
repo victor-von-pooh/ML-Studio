@@ -42,7 +42,7 @@ describe('画面の案内のカーソル', () => {
     cursor.remove()
   })
 
-  it('隠したカーソルは, 次に動かすときに出す', () => {
+  it('隠したカーソルは次に動かすときに出す', () => {
     const cursor = createCursor(document, 'data-tutorial-guide')
     const dot = document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
     cursor.move(400, 300, 0)

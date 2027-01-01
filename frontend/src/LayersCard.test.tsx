@@ -52,9 +52,9 @@ const reply = (...items: LayersItem[]): Answer => [200, { items, clue_metrics: C
 /** 測り始めたときの応答 */
 const begun = (...items: LayersItem[]): Answer => [201, reply(...items)[1]]
 /**
- * 表の中身を読んだ応答 (列の名前は, 前後の空白を除いて返る)
+ * 表の中身を読んだ応答 (列の名前は前後の空白を除いて返る)
  *
- * @param rows - 書いてあるままの行 (空行は, 空の並び)
+ * @param rows - 書いてあるままの行 (空行は空の並び)
  * @param top - 列の名前の行の位置
  * @param names - 読み方を渡さないと読み違える表の, 使う列の位置と名前 (そのまま読めれば省く)
  */
@@ -90,7 +90,7 @@ const COLUMNS: Later[] = [
   ),
 ]
 
-/** 問いの画面を開く (`layers` は, 様子を読むたびに返す応答) */
+/** 問いの画面を開く (`layers` は様子を読むたびに返す応答) */
 async function open(
   layers: Later[],
   replies: Record<string, Later[]> = {},
@@ -276,7 +276,7 @@ describe('頼む', () => {
       fireEvent.change(metric, { target: { value: name } })
       expect(told()).toBeNull()
     }
-    // 数の項目は, どれも手がかりがあるかを言える
+    // 数の項目はどれも手がかりがあるかを言える
     type('当てたい答えの列', '高さ')
     for (const name of ['mae', 'rmse']) {
       fireEvent.change(card().getByLabelText('測り方の項目'), { target: { value: name } })
@@ -433,7 +433,7 @@ describe('頼む', () => {
       ['2', '4.5', ' 無'],
       ['3', '5.5', ' 有'],
     ]
-    // 使わない列は候補に出さず, 名前は, その読み方で読んだときのものにする. 値も, その列のものを使う
+    // 使わない列は候補に出さず, 名前はその読み方で読んだときのものにする. 値も, その列のものを使う
     const { sent, names } = await columnsIn(shapeAt(rows, 1, { 0: '番号', 2: '有無' }), FOUND)
     expect(names).toEqual(['番号', '有無'])
     type('当てたい答えの列', '有無')
@@ -498,7 +498,7 @@ describe('頼む', () => {
     expect(asked(sent)[0]!.body).toMatchObject({ target: '有無', data: { options } })
   })
 
-  it('場所を替えた直後は, 前の場所の列も読み方も使わない', async () => {
+  it('場所を替えた直後は前の場所の列も読み方も使わない', async () => {
     const rows = [['声の記録'], ['番号', ' 有無'], ['1', ' 有']]
     const { sent } = await columnsIn(shapeAt(rows, 1, { 0: '番号', 1: '有無' }), FOUND)
     type('当てたい答えの列', '有無')
@@ -512,7 +512,7 @@ describe('頼む', () => {
     })
   })
 
-  it('前に使ったデータの列は, そのとき決めた読み方の名前で出す', async () => {
+  it('前に使ったデータの列はそのとき決めた読み方の名前で出す', async () => {
     const options = { header_row: 0, data_start: 1, columns: [2, 0], names: ['有無', '番号'] }
     const data = { source: '/data/table.csv', loader: null, options }
     const before = layersItemOf({ asked: askedLayersOf({ data }) })
@@ -576,11 +576,11 @@ describe('頼む', () => {
   it('数の列を種類として測るときは, 数として測れることを添える', async () => {
     await open([reply()])
     await fill('当たり')
-    const told = () => card().queryByText(/の初めの何行かは、どれも数です。/)
+    const told = () => card().queryByText(/の初めの何行かはどれも数です。/)
     // 0 と 1 だけの列は種類と見るが, 数だったときに気付けるようにする
     expect(card().getByRole('radio', { name: /^種類/ })).toBeChecked()
     expect(told()).toHaveTextContent(
-      '「当たり」の初めの何行かは、どれも数です。大きさを当てたいなら、「数」を選んでください。数が種類の番号なら、このままで測れます。',
+      '「当たり」の初めの何行かはどれも数です。大きさを当てたいなら、「数」を選んでください。数が種類の番号なら、このままで測れます。',
     )
     fireEvent.click(card().getByRole('radio', { name: /^数/ }))
     expect(told()).toBeNull()
@@ -625,7 +625,7 @@ describe('頼む', () => {
     fireEvent.click(card().getByRole('radio', { name: /^数/ }))
     press('測り始める')
     await waitFor(() => expect(asked(sent)).toHaveLength(1))
-    // 前に使ったデータは, 読み方も一緒に送る
+    // 前に使ったデータは読み方も一緒に送る
     expect(asked(sent)[0]!.body).toMatchObject({
       model: { bundle: 'b1' },
       data: { source: '/data/voices', loader: 'x', options: { a: 1 } },
@@ -704,7 +704,7 @@ describe('頼む', () => {
     })
     press('測る内容を決める')
     fireEvent.click(await card().findByRole('button', { name: 'Finder で選ぶ (ファイル)' }))
-    // 後ろの「やめる」は, 頼む欄を閉じる
+    // 後ろの「やめる」は頼む欄を閉じる
     fireEvent.click(card().getAllByRole('button', { name: 'やめる' }).at(-1)!)
     expect(screen.queryByTestId('layers-form')).toBeNull()
     expect(sent.filter((one) => one.path === '/api/infer/finder')).toMatchObject([
@@ -719,7 +719,7 @@ describe('頼む', () => {
   it('書いた列が見つからなければ, 送る前に知らせる', async () => {
     await open([reply()])
     await fill('高ささ')
-    expect(card().getByText(/^「高ささ」は、見つかった列の中にありません。/)).toBeInTheDocument()
+    expect(card().getByText(/^「高ささ」は見つかった列の中にありません。/)).toBeInTheDocument()
     type('当てたい答えの列', '高さ')
     expect(card().queryByText(/見つかった列の中にありません。/)).toBeNull()
   })
@@ -758,7 +758,7 @@ describe('待つ', () => {
     ['stopped', '途中で止めました。もう一度測ると、初めから測ります。', null],
     ['failed', '測れませんでした。', '「高さ」の列がありません。'],
     ['lost', '結果を出せません。', '層ごとに測った結果が残っていません。もう一度測ってください。'],
-    ['unread', '今は、様子を読めません。', '推論の段階が応答しないので、読めません。'],
+    ['unread', '今は様子を読めません。', '推論の段階が応答しないので、読めません。'],
     ['done', '測り終えました。', 'どの層でも MAE を求められなかったので、根拠にできません。'],
   ] as const)('%s では, 理由とできる操作を出す', async (state, text, reason) => {
     await open([reply(unfinishedOf({ state, reason }))])
@@ -801,7 +801,7 @@ describe('待つ', () => {
   it('今は読めない測定も, 読めるまで読み直す', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await open([reply(unfinishedOf({ state: 'unread' })), reply(layersItemOf())])
-    await item().findByText('今は、様子を読めません。')
+    await item().findByText('今は様子を読めません。')
     await act(() => vi.advanceTimersByTimeAsync(3000))
     expect(item().getByTestId('layers-headline')).toBeInTheDocument()
   })
@@ -889,7 +889,7 @@ describe('待つ', () => {
 describe('結果の開け閉め', () => {
   const [first, second] = [layersItemOf(), layersItemOf({ id: OTHER_MEASURED })]
   const result = (index: number) => items()[index]!.querySelector('details')!
-  /** ブラウザーは, 使う人が押したときにも, 画面が開け閉めしたときにも toggle を送る */
+  /** ブラウザーは使う人が押したときにも, 画面が開け閉めしたときにも toggle を送る */
   const toggled = (details: HTMLDetailsElement, open = details.open) => {
     details.open = open
     fireEvent(details, new Event('toggle'))
@@ -907,7 +907,7 @@ describe('結果の開け閉め', () => {
     expect(result(1).open).toBe(false)
   })
 
-  it('使う人が開け閉めした結果は, そのままにする', async () => {
+  it('使う人が開け閉めした結果はそのままにする', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const third = { ...second, id: 'c'.repeat(32) }
     const going = unfinishedOf({ id: third.id, state: 'reading', share: 0.5 })
@@ -917,7 +917,7 @@ describe('結果の開け閉め', () => {
     toggled(result(2), true)
     toggled(result(1), false)
     toggled(result(1), true)
-    // 中にある数の表の開け閉めは, 結果の開け閉めと見ない
+    // 中にある数の表の開け閉めは結果の開け閉めと見ない
     const inner = result(2).querySelector('details')!
     inner.open = false
     fireEvent(inner, new Event('toggle', { bubbles: true }))
@@ -925,7 +925,7 @@ describe('結果の開け閉め', () => {
     expect([0, 1, 2].map((index) => result(index).open)).toEqual([true, true, true])
   })
 
-  it('答えに入れた結果は, 新しい測定が終わっても開いておく', async () => {
+  it('答えに入れた結果は新しい測定が終わっても開いておく', async () => {
     localStorage.setItem(DRAFT, JSON.stringify({ tables: layerTablesOf() }))
     await open([reply(first, second)])
     await card().findAllByTestId('layers-item')
@@ -961,7 +961,7 @@ describe('読む', () => {
     expect(item().getByText('200 件で測りました。')).toBeInTheDocument()
   })
 
-  it('図の印は, 値の大きいほうを右に置き, 学習していないモデルを別の形にする', async () => {
+  it('図の印は値の大きいほうを右に置き, 学習していないモデルを別の形にする', async () => {
     await open([reply(layersItemOf())])
     await item().findByTestId('layers-headline')
     const plot = (name: string) => layer(name).closest('label')!.querySelector('svg')!
@@ -971,7 +971,7 @@ describe('読む', () => {
     expect(best).toBeLessThan(at('層 12', 'circle'))
     expect(at('層 12', 'circle')).toBeLessThan(at('層 8', 'path'))
     expect(at('層 8', 'path')).toBeLessThan(worst)
-    // 中身を見ない答えの線は, どの行でも同じ所の破線
+    // 中身を見ない答えの線はどの行でも同じ所の破線
     const blind = (name: string) =>
       plot(name).querySelector('line[stroke-dasharray="5 4"]')!.getAttribute('x1')!
     expect(blind('層 0')).toBe(blind('層 8'))
@@ -1010,7 +1010,7 @@ describe('読む', () => {
   }
   const LEARNED = {
     better:
-      '何も学習していないモデルの同じ層より、はっきり良い値です。その分は、モデルが学習で身に付けたものです。',
+      '何も学習していないモデルの同じ層より、はっきり良い値です。その分はモデルが学習で身に付けたものです。',
     unsure:
       '何も学習していないモデルの同じ層と、差があると言い切れません。モデルが学習で身に付けたものとは言えません。',
     worse:
@@ -1231,7 +1231,7 @@ describe('選んで答えに入れる', () => {
     await waitFor(() => expect(localStorage.getItem(DRAFT)).toBeNull())
   })
 
-  it('選んだ層と, 答えに入れた表と, 頼む欄の値は, 戻っても残る', async () => {
+  it('選んだ層と, 答えに入れた表と, 頼む欄の値は戻っても残る', async () => {
     const both = reply(layersItemOf(), layersItemOf({ id: OTHER_MEASURED }))
     await open([both])
     await card().findAllByTestId('layers-item')
@@ -1336,13 +1336,13 @@ describe('選んで答えに入れる', () => {
 })
 
 describe('消す, もう一度測る', () => {
-  /** 消す前の確かめに書いた, 答えに入れた表がどうなるかの文 (初めの文は, 何が消えるか) */
+  /** 消す前の確かめに書いた, 答えに入れた表がどうなるかの文 (初めの文は何が消えるか) */
   const removal = () =>
     Array.from(screen.getByRole('dialog').querySelectorAll('p'))
       .slice(1)
       .map((one) => one.textContent)
   const KEPT =
-    '確定した答えに入っている表は、消えずに残ります。ただし、同じ内容で測り直すまで、層を選び直せません。'
+    '確定した答えに入っている表は消えずに残ります。ただし、同じ内容で測り直すまで、層を選び直せません。'
   const REREAD = '答えに書いた文は替わらないので、消した後に読み直してください。'
 
   /** 選んだ層の順に答えを確定した問い */
@@ -1423,7 +1423,7 @@ describe('消す, もう一度測る', () => {
     )
   })
 
-  it('確定した答えの表は, 測定を消しても残す', async () => {
+  it('確定した答えの表は測定を消しても残す', async () => {
     const question = openOf({
       conclusions: [openConclusionOf({ evidence: layerTablesOf().map(evidenceWith) })],
     })
@@ -1501,7 +1501,7 @@ describe('消す, もう一度測る', () => {
     expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 8')
   })
 
-  it('止めた測定は, 確かめずに消せて, 断られたら理由をその測定に出す', async () => {
+  it('止めた測定は確かめずに消せて, 断られたら理由をその測定に出す', async () => {
     await open([reply(unfinishedOf({ state: 'stopped' }))], {
       [`DELETE ${LAYERS}/${MEASURED}`]: [
         [409, { detail: '測っている途中です。先に止めてください。' }],

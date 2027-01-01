@@ -3,7 +3,7 @@
 
 /**
  * 英字のままでよい語 (全ての画面). 固有名詞, 単位, ファイルの形式と, 機械学習で普通に使う言葉 (loss, accuracy など).
- * 機械学習の言葉は, 使う人が普段から英字で呼ぶので訳さずに出す
+ * 機械学習の言葉は使う人が普段から英字で呼ぶので訳さずに出す
  */
 export const ALLOWED = new Set([
   'csv',
@@ -54,7 +54,7 @@ const unwrap = (word: string) => word.replace(/^[(（]\s*|\s*[)）]$/g, '')
  */
 export function englishKeys(text: string, allowed: ReadonlySet<string> = ALLOWED): string[] {
   const found = new Set<string>()
-  // 許した句は, 語を探す前に空白に置き換える
+  // 許した句は語を探す前に空白に置き換える
   const rest = ALLOWED_PHRASES.reduce(
     (current, phrase) =>
       current.replace(new RegExp(`(?<![\\w./-])${phrase}(?![\\w./-])`, 'gi'), ' '),
@@ -67,7 +67,7 @@ export function englishKeys(text: string, allowed: ReadonlySet<string> = ALLOWED
       if (/\d/.test(inner) || allowed.has(inner.toLowerCase())) continue
       found.add(word)
     }
-  // 括弧の併記で見つけた語は, 括弧の中だけの語として 2 回数えない
+  // 括弧の併記で見つけた語は括弧の中だけの語として 2 回数えない
   for (const word of [...found]) if (/^[(（]/.test(word)) found.delete(unwrap(word))
   return [...found].sort()
 }

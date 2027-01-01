@@ -53,7 +53,7 @@ import {
 // 問題を付けずに, 分かったことを書いて問いに答える欄. モデルを作る前の問い (今どうなっているかなど) に答えて,
 // 次の問いへ進めるようにする
 
-/** 作る問題の始まり方 (`layer` は, モデルを組む元にする層. 使わなければ null) */
+/** 作る問題の始まり方 (`layer` はモデルを組む元にする層. 使わなければ null) */
 export interface Making {
   layer: LayerStart | null
 }
@@ -70,8 +70,8 @@ type Notice =
  * @param asking - 次の問いへ進むために開いたか (答えを直していなければ, 次の問いの欄だけを出す)
  * @param focuses - 開いたときに, 初めの欄へ focus を移すか
  * @param main - 画面の中で次に押すものか (塗りのボタンにする)
- * @param onSend - 送る (`making` があれば, 次の問いの問題も作る. `read` は, 名前の表を読めた上で書いたか. `onSaved`
- *   は, 答えを残せて画面を移る前に呼ぶ)
+ * @param onSend - 送る (`making` があれば, 次の問いの問題も作る. `read` は名前の表を読めた上で書いたか. `onSaved`
+ *   は答えを残せて画面を移る前に呼ぶ)
  * @param onClose - 欄を閉じる (`next` は足した次の問いの識別子. 足していなければ null)
  */
 export function OpenAnswerForm({
@@ -142,7 +142,7 @@ export function OpenAnswerForm({
       found?.scrollIntoView?.({ block: 'center' })
     })
   }, [])
-  // 知らせは, 返事を待った後の描き直しで出るので, 出た後に戻す
+  // 知らせは返事を待った後の描き直しで出るので, 出た後に戻す
   useLayoutEffect(() => {
     if (notice !== null) bring(() => alert.current)
   }, [notice, bring])
@@ -212,7 +212,7 @@ export function OpenAnswerForm({
         <Alert title="書きかけの後に、この問いの答えが確定されています。">
           <p className="break-words">{`今の答えは、「${latestOf(question)?.answer ?? ''}」です。`}</p>
           <p>
-            下の欄は、書きかけたときのままです。確定すると、書きかけが新しい答えになり、今の答えも残ります。
+            下の欄は書きかけたときのままです。確定すると、書きかけが新しい答えになり、今の答えも残ります。
           </p>
         </Alert>
       )}
@@ -344,7 +344,7 @@ export function OpenAnswerForm({
             <Alert tone="bad" title="確定できませんでした。">
               <p>{notice.message}</p>
               {notice.conflict && form.tables.some(isMeasured) && <BackToLayers id={layersId} />}
-              <p className="text-[13px] text-ink-2">書いた文は、このブラウザに残っています。</p>
+              <p className="text-[13px] text-ink-2">書いた文はこのブラウザに残っています。</p>
             </Alert>
           </div>
         )}
@@ -371,7 +371,7 @@ export function OpenAnswerForm({
               type="button"
               disabled={busy}
               onClick={() => {
-                // ほかの画面で書いた続きは, ここに出ていないので消さない
+                // ほかの画面で書いた続きはここに出ていないので消さない
                 dropOpenDraft(theme, question, touched)
                 onClose(null)
               }}
@@ -385,8 +385,8 @@ export function OpenAnswerForm({
           {busy && makes
             ? '次の問いの問題を作っています。データが大きいと、しばらくかかります。'
             : latestOf(question) !== null && !same
-              ? '確定すると、前の答えも残ります。書きかけは、このブラウザに残ります。'
-              : '書きかけは、このブラウザに残ります。'}
+              ? '確定すると、前の答えも残ります。書きかけはこのブラウザに残ります。'
+              : '書きかけはこのブラウザに残ります。'}
         </p>
       </div>
     </form>

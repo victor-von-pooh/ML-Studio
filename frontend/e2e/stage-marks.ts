@@ -36,11 +36,11 @@ export async function expectMarks(
   const stages = page.getByRole('navigation', { name: '段階' })
   for (const [index, stage] of STAGES.entries()) {
     const mark = states[index]!
-    // 古い段階より後ろの済みの段階は, 薄く出して「古いかもしれない」を足す.
+    // 古い段階より後ろの済みの段階は薄く出して「古いかもしれない」を足す.
     // 開いている段の状態だけで組むので, 段に分けた問題で別の段が古く推論の段階が済みの場面とは食い違う (今その場面を通る e2e は無い)
     const afterStale = mark === 'done' && states.slice(0, index).includes('stale')
     const name = markedName(stage.label, mark, stage.label === next, afterStale)
-    // 推論の段階は, 最新の推論の結果が失敗, 注意, 判定できないなら名前の末尾に「最新の結果: …」が付く (結果の
+    // 推論の段階は最新の推論の結果が失敗, 注意, 判定できないなら名前の末尾に「最新の結果: …」が付く (結果の
     // 良し悪しはこの関数では見ない)
     const link = stages.getByRole('link', {
       name:

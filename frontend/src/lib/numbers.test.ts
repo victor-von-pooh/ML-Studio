@@ -147,7 +147,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     })
   })
 
-  it('2 段の見出しは, 上の段が幅の呼び名だけなら, 下の段で決める', () => {
+  it('2 段の見出しは上の段が幅の呼び名だけなら, 下の段で決める', () => {
     const text = '層\t正解率\t95%信頼区間\t\n\t\t下限\t上限\nA\t3\t1\t4'
     expect(readPasted(text)).toMatchObject({
       rows: [line('A', '3', '1', '4')],
@@ -184,7 +184,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     ]) {
       const rest = `${heading}\nB\t0.7\t0.02\t100\nC\t0.8`
       const { rows, unread, left } = readPasted(`${first}\n${rest}`)
-      // 値までの行は, どちらの見出しでも同じに読める
+      // 値までの行はどちらの見出しでも同じに読める
       expect(rows).toEqual([line('A', '12', '9', '15'), line('C', '0.8')])
       expect(unread.map(({ raw }) => raw)).toEqual([heading, 'B\t0.7\t0.02\t100'])
       expect(unread[1]!.reason).toBe(
@@ -204,7 +204,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     // 後ろの列の意味まで書いた見出しがあれば, その後の行はその見出しで読む
     const next = `${heading}\nA\t休み\n店\t回数\t上\t下\nB\t7\t9\t5`
     expect(readPasted(next).rows).toEqual([line('B', '7', '5', '9')])
-    // 数の書き損じと, 値が無いことを表す語は, 見出しと迷わない
+    // 数の書き損じと, 値が無いことを表す語は見出しと迷わない
     for (const value of [
       '約12',
       'およそ 12',
@@ -234,7 +234,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     })
   })
 
-  it('見出しの無い列に値がある行は, 読まずに理由を付けて返す', () => {
+  it('見出しの無い列に値がある行は読まずに理由を付けて返す', () => {
     const { rows, unread } = readPasted('層\t正解率\nA\t0.74\t0.02\t100\nB\t0.7')
     expect(rows).toEqual([line('B', '0.7')])
     expect(unread).toEqual([
@@ -246,7 +246,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     ])
   })
 
-  it('値の欠けた行は, 初めの行でも途中の行でも見出しと見ず, ほかの行は読む', () => {
+  it('値の欠けた行は初めの行でも途中の行でも見出しと見ず, ほかの行は読む', () => {
     const gone = ['-', 'N/A', '#DIV/0!', '#N/A', '未測定', '不明']
     const text = [
       '駅前\t-\t9\t15\t31',
@@ -282,7 +282,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     expect(readPasted('約\t約1\n店\t回数\t件数\nA\t3\t31').left).toBe('約\t約1')
   })
 
-  it('残った文どうしは, 見出しの無い行がもう一方の見出しで読まれないようにつなぐ', () => {
+  it('残った文どうしは見出しの無い行がもう一方の見出しで読まれないようにつなぐ', () => {
     const headed = '店\t回数\t件数\nB\t約5\t31'
     const plain = 'C\t約3\t1\t4'
     const joined = `${plain}\n${headed}`
@@ -331,7 +331,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     expect(readPasted('駅前,12\n郊外,３').rows).toEqual([line('駅前', '12'), line('郊外', '３')])
   })
 
-  it('「"」で囲んだ欄の中の区切りと改行は, 欄の中身とする', () => {
+  it('「"」で囲んだ欄の中の区切りと改行は欄の中身とする', () => {
     expect(readPasted('"駅前, 1 階",12\n"郊外\n北口","1,204"\n"「""仮""」",3').rows).toEqual([
       line('駅前, 1 階', '12'),
       line('郊外 北口', '1,204'),
@@ -373,7 +373,7 @@ describe('表計算ソフトから貼り付けた文', () => {
     expect(unread).toEqual([{ raw: '"郊外,3\n北口,4', reason: '値がありません。' }])
   })
 
-  it('1 つの欄の中身は, 表とは見ない', () => {
+  it('1 つの欄の中身は表とは見ない', () => {
     expect(isTableText('1,204')).toBe(false)
     expect(isTableText('駅前\n')).toBe(false)
     expect(isTableText('駅前\t12')).toBe(true)
@@ -417,7 +417,7 @@ describe('数の読み方', () => {
     '1e999',
     '-',
     '.',
-  ])('「%s」は, 別の数として読まずに断る', (text) => {
+  ])('「%s」は別の数として読まずに断る', (text) => {
     expect(readNumber(text)).toBeUndefined()
   })
 })
@@ -451,7 +451,7 @@ describe('数の表の欄', () => {
       lines: {},
     })
     expect(numbersErrors(formOf({ pasted: '北口\t5' }))?.pasted).toMatch(
-      /^この欄の行は、まだ表に入っていません。/,
+      /^この欄の行はまだ表に入っていません。/,
     )
   })
 
@@ -465,7 +465,7 @@ describe('数の表の欄', () => {
     ['上が値より小さい', line('駅前', '3', '1', '2'), 'high'],
     ['件数が 0', line('駅前', '3', '', '', '0'), 'count'],
     ['件数が整数でない', line('駅前', '3', '', '', '1.5'), 'count'],
-  ])('%s行は, 直す欄を 1 つ返す', (_, row, key) => {
+  ])('%s行は直す欄を 1 つ返す', (_, row, key) => {
     // 空の行を間に挟んでも, 直す行の位置はずれない
     const errors = numbersErrors(formOf({ rows: [line('郊外', '1'), EMPTY_LINE, row] }))
     expect(errors?.lines).toEqual({ 2: { key, text: expect.any(String) } })
@@ -481,7 +481,7 @@ describe('数の表の欄', () => {
     )
   })
 
-  it('必ず残す限界は, 書いた行に当てはまるものだけを選ぶ', () => {
+  it('必ず残す限界は書いた行に当てはまるものだけを選ぶ', () => {
     const texts = { origin: '手で入れた', range: '幅が無い', count: '件数が無い' }
     const limits = (...rows: NumbersForm['rows']) => tableLimits([formOf({ rows })], texts)
     expect(limits(EMPTY_LINE)).toEqual([])
@@ -532,7 +532,7 @@ describe('ML-Studio が測った数の表', () => {
     expect(isBlankForm(measured)).toBe(false)
   })
 
-  it('必ず残す限界は, 測った側の知らせを必ず入れ, 確かめていないことは書いた表だけに付ける', () => {
+  it('必ず残す限界は測った側の知らせを必ず入れ, 確かめていないことは書いた表だけに付ける', () => {
     const texts = {
       origin: '手で入れた',
       mixed: '一部は手で入れた',

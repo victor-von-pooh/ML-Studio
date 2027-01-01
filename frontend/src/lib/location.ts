@@ -56,7 +56,7 @@ export interface StageLocation {
 /**
  * 段階を移る関数 (`path` は段階の頭からの相対の行き先. 省くか null なら段階の頭. `mode` を
  * `replace` にすると, 履歴を増やさずに今の履歴を置き換える. `part` を渡すと, 行き先の URL の段を
- * その段にする. 段を替える移動は, 同じ段階の頭でも履歴を増やす. 省けば今の URL の段を引き継ぐ)
+ * その段にする. 段を替える移動は同じ段階の頭でも履歴を増やす. 省けば今の URL の段を引き継ぐ)
  */
 export type StageGo = (
   stage: StageKey,
@@ -145,7 +145,7 @@ const currentPart = () => partFromSearch(window.location.search)
  * データの分析の段階を開いていれば, URL を段階の頭に戻す (問題と段は残し, 履歴は増やさない. 部品は
  * 作り直さないので, 呼ぶ側で作り直す)
  *
- * データの分析の画面の URL は, 開いたデータを指す. 問題のデータを替えた後に同じ URL で作り直すと,
+ * データの分析の画面の URL は開いたデータを指す. 問題のデータを替えた後に同じ URL で作り直すと,
  * 消えた前のデータを読もうとする. 段階の頭から開けば, 替えたデータが開く
  */
 export function rewindData(): void {
@@ -324,7 +324,7 @@ export function hrefWithoutPart(href: string): string {
 
 /**
  * 同じ場所かを比べるときに見ない検索の引数 (選んだ問題, 開いている段, 問題の画面で開いている節.
- * どれも同じ画面の中の選びで, 行き先が指さなくても同じ画面とみなすため. 段の違いは, 次にすることの
+ * どれも同じ画面の中の選びで, 行き先が指さなくても同じ画面とみなすため. 段の違いは次にすることの
  * バーが段を別に比べる)
  */
 export const IGNORED_PARAMS = [PROJECT_PARAM, PART_PARAM, 'section']
@@ -359,7 +359,7 @@ export function isSamePlace(href: string, stage: StageKey, path: string | null):
 
 /**
  * 段階の中の移動 (部品のルーターの `pushState` と `replaceState`) が検索の引数を落としても,
- * 今の URL の問題と段を引き継ぐように履歴を包む. 段は, 行き先が今と同じ問題か問題を持たないときだけ
+ * 今の URL の問題と段を引き継ぐように履歴を包む. 段は行き先が今と同じ問題か問題を持たないときだけ
  * 足す (段は問題ごとのため). 移った後に `onChange` を呼ぶ. 戻した後の関数を返す
  */
 function keepProject(onChange: () => void): () => void {
@@ -462,7 +462,7 @@ export function useStageLocation(): {
         // 段階の頭を置き換えたときは, 部品のルーターが置き換えの前の経路を読んでいるので作り直す
         if (replaced) return next
         // 問題が替わったときも作り直す (部品の見張りが欄での選び直しと取り違えて段階の最初の画面へ移り,
-        // 戻った先の履歴を置き換えないため. 作り直した部品は, 戻った先の URL の画面をそのまま開く)
+        // 戻った先の履歴を置き換えないため. 作り直した部品は戻った先の URL の画面をそのまま開く)
         if (prev.project !== page.project) return next
         return prev
       })
@@ -484,7 +484,7 @@ export function useStageLocation(): {
   const go = useCallback<StageGo>((next, path = null, mode = 'push', part) => {
     // 問題は今の URL から引き継ぐ. 同じ段階の頭を押し直したときは履歴を増やさず, 段階の頭から
     // 作り直す. 段階の中の行き先へは履歴を増やして移る. `replace` は履歴を増やさずに移る.
-    // 段を替える移動は, 同じ段階の頭でも履歴を増やす (戻るで前の段に戻すため)
+    // 段を替える移動は同じ段階の頭でも履歴を増やす (戻るで前の段に戻すため)
     const project = projectFromSearch(window.location.search)
     const before = currentPart()
     const url = stagePathUrl(next, path, project, part ?? before)

@@ -31,7 +31,7 @@ test('問いから始め, 数の表を付けて答え, 問いだけを足した�
   const theme = page.url()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(goal)
 
-  // 2. 書きかけは, 画面を読み直しても残る
+  // 2. 書きかけは画面を読み直しても残る
   const cards = page.getByTestId('theme-question')
   await cards.first().getByRole('button', { name: '答えを書く' }).click()
   const known = page.getByRole('textbox', { name: '分かったこと' })
@@ -72,7 +72,7 @@ test('問いから始め, 数の表を付けて答え, 問いだけを足した�
   // 6. 前の答えの数を見ながら答え, 次の問いは問題を作って進む
   await cards.nth(1).getByRole('button', { name: '答えを書く' }).click()
   await expect(cards.nth(1).getByTestId('premise-tables')).toContainText('先月の売り切れの回数')
-  await known.fill('駅前の店は、夕方の客が見込みより多かった。')
+  await known.fill('駅前の店は夕方の客が見込みより多かった。')
   await page.getByRole('textbox', { name: '次の問い' }).fill(questions[2])
   await page
     .getByRole('group', { name: '次の問い方' })
@@ -95,7 +95,7 @@ test('問いから始め, 数の表を付けて答え, 問いだけを足した�
   await expect(page.getByRole('textbox', { name: '目指すこと' })).toHaveCount(0)
   await expect(page.getByRole('main')).toContainText(`テーマ「${goal}」の 3 つ目の問い`)
 
-  // 9. 問題ができた後は, ホームでは同じ目指すことの問題として並ぶ
+  // 9. 問題ができた後はホームでは同じ目指すことの問題として並ぶ
   await openStudio(page)
   await expect(page.getByTestId('home-open-theme').filter({ hasText: goal })).toHaveCount(0)
   const group = page.getByTestId('home-theme').filter({ hasText: goal })

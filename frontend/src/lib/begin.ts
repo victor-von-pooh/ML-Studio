@@ -22,7 +22,7 @@ export const WITHOUT_LAYER = 'none'
 /** 何から始めるかの選択 (層の鍵か `WITHOUT_LAYER`. まだ選んでいなければ null) */
 export type BeginChoice = string | null
 
-/** 選ぶ欄の 1 つ (`layer` は, 層を使わないなら null) */
+/** 選ぶ欄の 1 つ (`layer` は層を使わないなら null) */
 export interface BeginOption {
   key: string
   label: string
@@ -136,7 +136,7 @@ export function begunNotes(
   if (begun === null || problem?.missing !== false) return []
   const all = theme.questions.flatMap((item) => item.begun ?? [])
   const data = measuredName(theme, all, begun)
-  const from = `${layerText(begun)} から始めた問題です。この層は、データ (${data}) で測って選びました。`
+  const from = `${layerText(begun)} から始めた問題です。この層はデータ (${data}) で測って選びました。`
   const unused = begun.unused === null ? null : unusedText(begun.unused)
   return [from, begun.left, begun.unset ?? unused].filter((text) => text !== null)
 }
@@ -152,7 +152,7 @@ export const startBody = (option: BeginOption | null): LayerStart | null =>
     : null
 
 /**
- * テーマの評価に使うデータがあるか. あれば, 層を測ったデータからその分を除いて入れる. 同じ分が入っているかは, 中身
+ * テーマの評価に使うデータがあるか. あれば, 層を測ったデータからその分を除いて入れる. 同じ分が入っているかは中身
  * を比べるまで分からない
  */
 export const hasEvaluationData = (theme: Theme): boolean =>

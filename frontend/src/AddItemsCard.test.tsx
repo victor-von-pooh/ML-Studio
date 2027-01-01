@@ -105,7 +105,7 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name })
 
 /** 足せたか分からない頼みを, 確かめるかやめるかの説明 */
 const EXPLAINED =
-  '「もう一度確かめる」を押すと、もう足してあれば結果を出し、まだ頼みが届いていなければ今足します。「やめる」を押すと、この知らせを消します。もう足してある行は、評価に残ります。'
+  '「もう一度確かめる」を押すと、もう足してあれば結果を出し、まだ頼みが届いていなければ今足します。「やめる」を押すと、この知らせを消します。もう足してある行は評価に残ります。'
 
 /** 届いた返事を, 画面に出し終えるまで待つ */
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -129,7 +129,7 @@ describe('足す前', () => {
     await card()
     await waitFor(() =>
       expect(needed()).toHaveTextContent(
-        '足す数の目安は、あと 120 行ほどです。足した行でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。',
+        '足す数の目安はあと 120 行ほどです。足した行でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。',
       ),
     )
     expect(place()).toHaveValue('')
@@ -152,7 +152,7 @@ describe('足す前', () => {
     })
     await waitFor(() => expect(needed()).toHaveTextContent('言い切れない見込みです。'))
     expect(screen.getByRole('alert')).toHaveTextContent(
-      `まだ答えを確定できません。${next}行を足せば言い切れそうかは、上の「行を足して測り直す」に出ています。`,
+      `まだ答えを確定できません。${next}行を足せば言い切れそうかは上の「行を足して測り直す」に出ています。`,
     )
     cleanup()
     // 足せない問いでは, 測った答えの文をそのまま出す
@@ -210,7 +210,7 @@ describe('足す前', () => {
     await card()
     await waitFor(() =>
       expect(needed()).toHaveTextContent(
-        'あとどれだけ足せば言い切れそうかは、見積もれませんでした。行を足しても、言い切れないことがあります。',
+        'あとどれだけ足せば言い切れそうかは見積もれませんでした。行を足しても、言い切れないことがあります。',
       ),
     )
     expect(screen.getByTestId('measured-headline')).toBeInTheDocument()
@@ -247,7 +247,7 @@ describe('足す前', () => {
     await waitFor(() => expect(bodies(NEEDED)).toHaveLength(2))
     expect(bodies(NEEDED)[1]).toMatchObject({ measurement: number })
     expect(bodies(MEASURE)).toHaveLength(2)
-    // 前に断られたことは, 新しい目安が届く前に消す
+    // 前に断られたことは新しい目安が届く前に消す
     expect(needed()).toHaveTextContent('足す数の目安を、見積もっています。')
     expect(screen.queryByRole('button', { name: '新しい結果を読む' })).toBeNull()
     expect(await outcome()).toHaveFocus()
@@ -316,7 +316,7 @@ describe('足す前', () => {
       .getAllByRole('listitem')
       .map((item) => item.textContent)
     expect(texts).toEqual([
-      '足すのは、どのモデルも学習に使っていなくて、まだ評価にも入っていない行だけです。それ以外は、選んだデータに入っていても足しません。',
+      '足すのはどのモデルも学習に使っていなくて、まだ評価にも入っていない行だけです。それ以外は、選んだデータに入っていても足しません。',
       '結果を見てから足すので、足すたびに、言い切るための条件を厳しくします。何度も足して、たまたま良い結果が出たところでやめると、間違った答えになりやすいためです。これまでに 2 回足したので、その分だけ厳しくしてあります。',
     ])
     cleanup()
@@ -325,7 +325,7 @@ describe('足す前', () => {
   })
 
   const APART =
-    '「浅い木」は、足す行を学習に使っていないかを確かめられないので、比べるモデルから外して、行を足します。'
+    '「浅い木」は足す行を学習に使っていないかを確かめられないので、比べるモデルから外して、行を足します。'
 
   it('足すと比べるモデルから外れる候補があれば, 足すデータの欄より前に知らせる', async () => {
     const notes = [APART, 'ほかの知らせ。']
@@ -400,14 +400,14 @@ describe('足す前', () => {
       cleanup()
     }
     const reason =
-      'この問いは、新しい期間で測るので、評価に行を足せません。評価用の行を増やすと、はっきりすることがあります。'
+      'この問いは新しい期間で測るので、評価に行を足せません。評価用の行を増やすと、はっきりすることがあります。'
     await open({
       sources: [[200, measuringOf({ period: true, rows: null })]],
       measured: [[200, unsureOf({}, { growth: null, items: { reason, left: [], notes: [] } })]],
     })
     const shown = await card()
-    // 答えの囲みが出している文は, 繰り返さない
-    expect(shown).toHaveTextContent('この問いは、新しい期間で測るので、評価に行を足せません。')
+    // 答えの囲みが出している文は繰り返さない
+    expect(shown).toHaveTextContent('この問いは新しい期間で測るので、評価に行を足せません。')
     expect(shown).not.toHaveTextContent('はっきりすることがあります。')
     expect(within(shown).queryByRole('button')).toBeNull()
   })
@@ -542,7 +542,7 @@ describe('足した後', () => {
     reading.answer([200, grownSource()])
     for (const text of [
       '評価に 120 行を足しました。',
-      '評価用の行は、598 行から 718 行になりました。',
+      '評価用の行は 598 行から 718 行になりました。',
       '選んだデータの 150 行のうち、30 行は足していません。',
       '今の評価に無いので、使わなかった列があります: memo',
       '列「price」の値の書き方が、今までと違います。',
@@ -560,7 +560,7 @@ describe('足した後', () => {
     measuring.answer([200, sureOf()])
     await waitFor(() =>
       expect(within(shown).getByRole('status')).toHaveTextContent(
-        '足した行も入れて、測り直しました。言い切れるようになりました。新しい結果は、上の「前のモデルとの比較」に出ています。',
+        '足した行も入れて、測り直しました。言い切れるようになりました。新しい結果は上の「前のモデルとの比較」に出ています。',
       ),
     )
     expect(bodies(ITEMS)).toHaveLength(1)
@@ -602,7 +602,7 @@ describe('足した後', () => {
     expect(await outcome()).toHaveTextContent('評価に 120 行を足しました。')
   })
 
-  it('言い切れるかは, 足す前と同じ問い方と線で測り直したときだけ書き, 直したら消す', async () => {
+  it('言い切れるかは足す前と同じ問い方と線で測り直したときだけ書き, 直したら消す', async () => {
     const back = later()
     const { bodies } = await open({
       measured: [[200, unsureOf()], [200, unsureOf()], [200, sureOf()], back.reply],
@@ -699,7 +699,7 @@ describe('足した後', () => {
     const shown = await outcome()
     expect(shown).toHaveTextContent('行は足していません。評価は元のままです。')
     expect(shown).toHaveTextContent(reason)
-    expect(shown).toHaveTextContent('選んだデータの 150 行は、どれも足していません。')
+    expect(shown).toHaveTextContent('選んだデータの 150 行はどれも足していません。')
     expect(shown).toHaveTextContent('どれかのモデルが学習に使った行: 150 行')
     expect(shown).not.toHaveTextContent('になりました')
     expect(within(shown).getByRole('status')).toBeEmptyDOMElement()
@@ -718,7 +718,7 @@ describe('足した後', () => {
     expect(await outcome()).toHaveTextContent('行は足していません。')
     await waitFor(async () =>
       expect(within(await outcome()).getByRole('status')).toHaveTextContent(
-        '新しい結果は、上の「前のモデルとの比較」に出ています。',
+        '新しい結果は上の「前のモデルとの比較」に出ています。',
       ),
     )
     expect(await outcome()).not.toHaveTextContent('足した行も入れて')
@@ -778,7 +778,7 @@ describe('足せなかったとき', () => {
     const read = await outcome()
     expect(read).toHaveFocus()
     await waitFor(() =>
-      expect(read.textContent).toBe('新しい結果は、上の「前のモデルとの比較」に出ています。'),
+      expect(read.textContent).toBe('新しい結果は上の「前のモデルとの比較」に出ています。'),
     )
     expect(await card()).toHaveTextContent('これまでに 1 回足したので')
   })
@@ -816,7 +816,8 @@ describe('足せなかったとき', () => {
       await waitFor(async () =>
         expect(await outcome()).toHaveTextContent('評価に 120 行を足しました。'),
       )
-      expect(await outcome()).toHaveFocus()
+      // focus は文が出た後の effect で移るので, 文だけを待つと遅い PC で間に合わない
+      await waitFor(async () => expect(await outcome()).toHaveFocus())
       const [first, second] = bodies(ITEMS)
       expect(second).toEqual(first)
       expect(readOrder(PROBLEM)).toBeNull()
@@ -826,7 +827,7 @@ describe('足せなかったとき', () => {
   it.each([
     [0, 40, '今の評価では、後から足した行が、頼む前より 40 行増えています。'],
     [40, 70, '今の評価では、後から足した行が、頼む前より 30 行増えています。'],
-    [40, 40, '今の評価で、後から足した行は、頼む前から増えていません。'],
+    [40, 40, '今の評価で、後から足した行は頼む前から増えていません。'],
     [0, 0, '今の評価に、後から足した行は入っていません。'],
     [
       // 頼んだ後に学習し直して, 前に足した行が外れている
@@ -857,7 +858,7 @@ describe('足せなかったとき', () => {
       fireEvent.click(button('もう一度確かめる'))
       const alert = await screen.findByText(/もう足してあるかもしれません/)
       expect(alert.textContent).toBe(
-        '前に頼んだ分は、もう足してあるかもしれません。「新しい結果を読む」を押すと、後から足した行の数を確かめられます。',
+        '前に頼んだ分はもう足してあるかもしれません。「新しい結果を読む」を押すと、後から足した行の数を確かめられます。',
       )
       expect(await outcome()).not.toHaveTextContent('行は足していません')
       expect(readOrder(PROBLEM)).toBeNull()
@@ -865,7 +866,7 @@ describe('足せなかったとき', () => {
       fireEvent.click(button('新しい結果を読む'))
       await waitFor(async () =>
         expect((await outcome()).textContent).toBe(
-          `${count}新しい結果は、上の「前のモデルとの比較」に出ています。`,
+          `${count}新しい結果は上の「前のモデルとの比較」に出ています。`,
         ),
       )
       expect(bodies(ITEMS)).toHaveLength(2)
@@ -972,7 +973,7 @@ describe('画面を離れて戻ったとき', () => {
   )
 
   it('確かめるまでは, 隠している目安を, 答えの囲みから指さない', async () => {
-    const pointer = '行を足せば言い切れそうかは、上の「行を足して測り直す」に出ています。'
+    const pointer = '行を足せば言い切れそうかは上の「行を足して測り直す」に出ています。'
     const answer = () => screen.getByRole('region', { name: '答え' })
     await reopen({})
     await waitFor(() => expect(answer()).toHaveTextContent('まだ答えを確定できません。'))
@@ -989,7 +990,7 @@ describe('画面を離れて戻ったとき', () => {
     expect(answer()).not.toHaveTextContent(pointer)
   })
 
-  it('頼む前の行数と印の無い, 前の形の頼みは, 新しいデータを足す頼みとして確かめる', async () => {
+  it('頼む前の行数と印の無い, 前の形の頼みは新しいデータを足す頼みとして確かめる', async () => {
     const body = {
       kind: 'usable',
       line: 0.5,
@@ -1070,7 +1071,7 @@ describe('前に足した行が評価から外れているとき', () => {
   const left = [{ data, key_columns: ['store'], count: 40, digest: 'd1' }]
 
   it('言い切れていても, 理由と一緒に足し直すボタンを出し, 前と同じデータと列を送る', async () => {
-    const reason = '今の行で言い切れています。外れている 40 行は、足し直せます。'
+    const reason = '今の行で言い切れています。外れている 40 行は足し直せます。'
     const { bodies } = await open({
       measured: [
         [200, measuredOf({ items: { reason, left, notes: [] } })],
@@ -1116,7 +1117,7 @@ describe('前に足した行が評価から外れているとき', () => {
     const shown = await outcome()
     await waitFor(() =>
       expect(within(shown).getByRole('status').textContent).toBe(
-        '足した行も入れて、測り直しました。新しい結果は、上の「前のモデルとの比較」に出ています。',
+        '足した行も入れて、測り直しました。新しい結果は上の「前のモデルとの比較」に出ています。',
       ),
     )
   })
@@ -1157,7 +1158,7 @@ describe('前に足した行が評価から外れているとき', () => {
     expect(shown.textContent).toBe(
       '行は足していません。評価は元のままです。前に足したデータが、見つからないか、読めません。場所を移していれば、下で今の場所を選んでください。',
     )
-    // 今の場所を選ぶ欄は, 押した行の分だけを出す
+    // 今の場所を選ぶ欄は押した行の分だけを出す
     const moved = () => screen.getByRole('textbox', { name: MOVED })
     expect(moved()).toHaveValue('/data/later.csv')
     write(MOVED, ' ')
@@ -1178,7 +1179,7 @@ describe('前に足した行が評価から外れているとき', () => {
     fireEvent.click(button('この場所から足し直す'))
     await waitFor(async () =>
       expect(await outcome()).toHaveTextContent(
-        '選んだデータは、前に足したときと中身が違います。中身を変えていないデータが残っていれば、下で場所を選んでください。',
+        '選んだデータは前に足したときと中身が違います。中身を変えていないデータが残っていれば、下で場所を選んでください。',
       ),
     )
     // 何も替わっていないので測り直さず, 書いた場所を残す
@@ -1213,7 +1214,7 @@ describe('前に足した行が評価から外れているとき', () => {
     await card()
     fireEvent.click(button(/外れた 40 行/))
     const text =
-      '行は足していません。評価は元のままです。選んだデータは、前に足したときと中身が違います。中身を変えていないデータが残っていれば、下で場所を選んでください。'
+      '行は足していません。評価は元のままです。選んだデータは前に足したときと中身が違います。中身を変えていないデータが残っていれば、下で場所を選んでください。'
     const fresh = '残っていなければ、「足すデータの場所」で選ぶと、新しいデータとして足せます。'
     expect((await outcome()).textContent).toBe(`${text}${fresh}`)
     fireEvent.click(button(/外れた 40 行/))
@@ -1325,7 +1326,7 @@ describe('前に足した行が評価から外れているとき', () => {
     expect(within(shown).getByRole('button', { name: /外れた 40 行/ })).toBeInTheDocument()
     cleanup()
     // 理由をほかの囲みが出していても, 足し直すボタンは出す
-    const next = '外れている 40 行は、足し直せます。'
+    const next = '外れている 40 行は足し直せます。'
     const undecided = { reason: '今の行では分かりません。', next, path: null }
     const items = { reason: next, left, notes: [] }
     await open({ measured: [[200, unsureOf({}, { growth: null, items, undecided })]] })

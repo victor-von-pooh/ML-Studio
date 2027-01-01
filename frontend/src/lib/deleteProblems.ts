@@ -188,7 +188,7 @@ export async function deleteProblem(id: string, projects: boolean): Promise<stri
 export const borrowerText = ({ text, answered }: Borrower): string =>
   answered
     ? `問い「${text}」の答えは残りますが、答えの元にしたモデルを測り直せなくなります。`
-    : `問い「${text}」は、その問いの問題でモデルを作り直すまで答えられなくなります。`
+    : `問い「${text}」はその問いの問題でモデルを作り直すまで答えられなくなります。`
 
 /** いくつかの問題の物を合わせた, 1 つの段階の物 */
 export interface StageTotal {

@@ -90,7 +90,7 @@ export const untakenTexts = ({ reason, unsure, unit }: HeldRows): string[] => [
 /**
  * 文の並びから, 同じ画面にもう出している文を除く
  *
- * 問いの記録に残した理由は, いくつかの理由をつなげた文なので, 「。」で区切った文ごとに見比べる
+ * 問いの記録に残した理由はいくつかの理由をつなげた文なので, 「。」で区切った文ごとに見比べる
  *
  * @param texts - これから出す文の並び
  * @param shown - もう出している文の並び
@@ -156,7 +156,7 @@ export function useHeldRows(view: Overview | null, place: string, onTaken: () =>
   const now = found !== null && found.key === key ? found.rows : null
   const cleared = taken?.place === place ? taken.rows : null
   const replaced = now?.replaced === true
-  // 除いた後のデータを確かめ終わるまでは, 除いたときの理由を出す. 確かめた後は, 問いの記録に残した理由を
+  // 除いた後のデータを確かめ終わるまでは, 除いたときの理由を出す. 確かめた後は問いの記録に残した理由を
   // サーバーが繰り返さないので, 除いたことの知らせと一緒に, 記録のほうを出す
   const kept = cleared !== null && now !== null && !replaced ? view?.theme?.passed?.left : null
   const shown = now ?? cleared

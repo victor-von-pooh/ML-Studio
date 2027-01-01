@@ -150,14 +150,14 @@ describe('初めての答え', () => {
     const radio = (name: string) => screen.getByRole('radio', { name })
     const good = radio('使ってよい')
     expect(good).toBeDisabled()
-    expect(good).toHaveAccessibleDescription('「使ってよい」は、線を決めると選べます。')
+    expect(good).toHaveAccessibleDescription('「使ってよい」は線を決めると選べます。')
     expect(radio('条件付き')).toBeChecked()
     write('線', '0.5')
     expect(good).toBeEnabled()
     expect(radio('条件付き')).toBeChecked()
     expect(screen.getByText('次の問いにも、この線を引き継ぎます。')).toBeInTheDocument()
-    // 線に届いているかは, 選んだ人に確かめてもらう
-    const note = /^線に届いているかは、まだ自動では確かめていません。/
+    // 線に届いているかは選んだ人に確かめてもらう
+    const note = /^線に届いているかはまだ自動では確かめていません。/
     expect(screen.queryByText(note)).toBeNull()
     fireEvent.click(good)
     expect(good).toBeChecked()
@@ -309,7 +309,7 @@ describe('答えを言い切れないとき', () => {
     })
   })
 
-  it('自分で書いた問いの文は, 問い方を替えても替えない', async () => {
+  it('自分で書いた問いの文は問い方を替えても替えない', async () => {
     await open([sourceOf(stuck)])
     write('問い', '自分で書いた問い')
     press('「どうなっているか」に替える')
@@ -354,7 +354,7 @@ describe('人の目で答えた後に, 測り方を決まったデータに替�
       }),
     ])
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^次の問いへ進む$/)
-    expect(document.body).toHaveTextContent('この問いの答えは、もう確定しています。')
+    expect(document.body).toHaveTextContent('この問いの答えはもう確定しています。')
     expect(document.body).not.toHaveTextContent('直して確定すると')
     expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
     expect(screen.getByRole('button', { name: '次の問いへ進む' })).toBeInTheDocument()
@@ -591,7 +591,7 @@ describe('途中で断られたとき', () => {
     await open([sourceOf()], [[409, { detail: '問題が動いています。' }]])
     press('確定する')
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '確定できませんでした。問題が動いています。書いた文は、このブラウザに残っています。',
+      '確定できませんでした。問題が動いています。書いた文はこのブラウザに残っています。',
     )
   })
 
@@ -651,7 +651,7 @@ describe('2 つの画面で同じ問いを開いたとき', () => {
     second.write('目指すこと', '欠品を月 3 件まで減らす')
     second.press('確定する')
     const alert = await second.view.findByRole('alert')
-    expect(alert).toHaveTextContent('この問題は、テーマ「売り切れを減らす」の問いになりました。')
+    expect(alert).toHaveTextContent('この問題はテーマ「売り切れを減らす」の問いになりました。')
     // 分かったことの文が同じでも, 選んだ答えの違いが分かる
     expect(alert).toHaveTextContent(
       'この問いの答えは、「使えない」で確定されました。分かったことは「12 店のうち 3 店で発注を増やす。」です。',
@@ -664,13 +664,11 @@ describe('2 つの画面で同じ問いを開いたとき', () => {
       touched: { goal: '欠品を月 3 件まで減らす', verdict: 'unclear' },
       seen: { verdict: { result: RESULT, draft: null } },
     })
-    // 下書きのまま送った限界は, 使う人が書いたものとはみなさない
+    // 下書きのまま送った限界は使う人が書いたものとはみなさない
     expect(ownLimits(readDraft(PROBLEM))).toEqual([])
-    // 送れなくなった目指すことは, 書いた文を出して直せる所を伝える
+    // 送れなくなった目指すことは書いた文を出して直せる所を伝える
     expect(
-      second.view.getByText(
-        /^目指すことに書いた「欠品を月 3 件まで減らす」は、保存されていません。/,
-      ),
+      second.view.getByText(/^目指すことに書いた「欠品を月 3 件まで減らす」は保存されていません。/),
     ).toBeInTheDocument()
 
     second.press('確定する')
@@ -718,7 +716,7 @@ describe('2 つの画面で同じ問いを開いたとき', () => {
         .getAllByRole('listitem')
         .map((item) => item.textContent),
     ).toEqual([
-      'この問題は、テーマ「売り切れを減らす」の問いになりました。',
+      'この問題はテーマ「売り切れを減らす」の問いになりました。',
       'この問いの答えは、「条件付き」で確定されました。分かったことは「12 店のうち 3 店で発注を増やす。」です。',
       'この問いの文が「休日の発注に使ってよいか」に変わりました。',
       '問い方が「使ってよいか」に変わりました。',
@@ -782,7 +780,7 @@ describe('答えた後にもう一度開いたとき', () => {
     const { sent, actions } = await open([sourceOf({ theme, question: FIRST, keeps: true })])
     expect(box('分かったこと')).toHaveValue('平日の発注には使える。')
     expect(screen.queryByText(/前の答え（/)).toBeNull()
-    // 目指すことと問い方は, もう決まっている
+    // 目指すことと問い方はもう決まっている
     expect(screen.queryByRole('textbox', { name: '目指すこと' })).toBeNull()
     expect(screen.queryByRole('group', { name: '問い方' })).toBeNull()
     press('次の問いへ進む')

@@ -12,7 +12,7 @@ export interface ScreenNames {
   level_badges: NameTable
   /**
    * この結果の判定の色 (good, unclear, bad, unknown) ごとのラベル (「この結果: 良い」など). 判定のキー
-   * (verdict) で引く前の形の表 `verdicts` は, スマホ用の API の v1 のために残したもので, 画面は使わない
+   * (verdict) で引く前の形の表 `verdicts` はスマホ用の API の v1 のために残したもので, 画面は使わない
    */
   level_verdicts: NameTable
   /** この結果の判定の理由の文の頭の言葉 (キーは色. 「差がはっきりしない」など. 灰は頭を持たない) */
@@ -36,7 +36,7 @@ export interface ScreenNames {
   number_limits?: NameTable
   /** 次の問いに引き継ぐモデル (新しいモデル, 前のモデル) */
   model_picks?: NameTable
-  /** 測る項目 (mae は MAE など). 使う人が書いた項目は, 表に無い */
+  /** 測る項目 (mae は MAE など). 使う人が書いた項目は表に無い */
   metrics?: NameTable
   /** 行を足すときに選べる, 表の読み方の設定 (sep は区切り文字など) */
   data_options?: NameTable

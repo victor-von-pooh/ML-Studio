@@ -71,7 +71,7 @@ export interface OpenForm {
   begin: BeginChoice
 }
 
-/** 送れない欄と, その理由の文 (数の表の細かい所は, 数の表の欄が自分で出す) */
+/** 送れない欄と, その理由の文 (数の表の細かい所は数の表の欄が自分で出す) */
 export type OpenErrors = Partial<Record<keyof OpenForm, string>>
 
 /** 答えの欄. 1 つの答えとして確定するので, どれかを触ったら, 残りも書いたときに見ていた値から動かさない */
@@ -88,7 +88,7 @@ const answerParts = (
 ): Pick<OpenForm, (typeof ANSWER_KEYS)[number]> => ({
   answer: item?.answer ?? '',
   tables: tablesOf(item?.evidence ?? []).map(answerTableOf),
-  // 必ず残す文は, 数の表に合わせて ML-Studio が足し引きするので, 直せる欄には入れない
+  // 必ず残す文は数の表に合わせて ML-Studio が足し引きするので, 直せる欄には入れない
   limits: missingFrom(item?.limits ?? [], [
     ...Object.values(texts),
     ...measuredNotes(tablesOf(item?.evidence ?? [])),
@@ -183,10 +183,10 @@ export function makingText(
   const model = layer === null ? '' : `使うモデルと層 (${layerText(layer)}) `
   if (start.kind === 'blank') {
     const made = `${text}の文を名前にした、新しい問題を作ります。`
-    if (layer === null) return `${made}データは、作った後の画面で選びます。`
+    if (layer === null) return `${made}データは作った後の画面で選びます。`
     const data = `層を測ったデータ (${measuredName(theme, layers, layer)}) `
     return hasEvaluationData(theme)
-      ? `${made}${model}を、初めから入れておきます。${data}は、評価に使う分が入っていれば除いてから入れます。入れられなければ、作った後の画面に理由を出します。`
+      ? `${made}${model}を、初めから入れておきます。${data}は評価に使う分が入っていれば除いてから入れます。入れられなければ、作った後の画面に理由を出します。`
       : `${made}${data}と、${model}を、初めから入れておきます。`
   }
   const evaluation = sourceEvaluation(theme, asked)
@@ -197,18 +197,18 @@ export function makingText(
   const other = carriesLayerData(theme, asked, layer)
     ? ''
     : `層を測ったデータ (${measuredName(theme, layers, layer)}) は入れません。`
-  return `${from}の答えとデータを引き継ぎ、${model}を入れた問題を作ります。${other}分析の手順、${wordsOf(policy).thing}の定義、学習の設定は、前の${wordsOf(policy).thing}に合わせたものなので引き継ぎません。`
+  return `${from}の答えとデータを引き継ぎ、${model}を入れた問題を作ります。${other}分析の手順、${wordsOf(policy).thing}の定義、学習の設定は前の${wordsOf(policy).thing}に合わせたものなので引き継ぎません。`
 }
 
 /** 確定する答えの限界 (数の表があると必ず残る文を, 先に並べる) */
 const sentLimits = (form: OpenForm, texts: NameTable): string[] =>
   limitsBody(tableLimits(form.tables, texts), form.limits)
 
-/** 前に確定した答えから何も変えていないか (次の問いだけを足せばよいか. 見直しが必要な答えは, 確定し直すので偽) */
+/** 前に確定した答えから何も変えていないか (次の問いだけを足せばよいか. 見直しが必要な答えは確定し直すので偽) */
 export function isSameAnswer(question: Question, form: OpenForm, texts: NameTable): boolean {
   const latest = latestOf(question)
   const kept = tablesOf(latest?.evidence ?? [])
-  // 数の表について必ず残す文は, 数の表だけで決まるので, 数の表を比べれば足りる
+  // 数の表について必ず残す文は数の表だけで決まるので, 数の表を比べれば足りる
   const settled = [...Object.values(texts), ...measuredNotes([...form.tables, ...kept])]
   const partsOf = (limits: string[]) => limitParts({ fixed: [], table_limits: settled }, limits)
   return (
@@ -238,8 +238,8 @@ export function openErrors(question: Question, form: OpenForm, texts: NameTable)
 /**
  * 送る内容を組む
  *
- * 「使ってよいか」と「どれにするか」は, モデルを作って測ってから答える. 問題を付けずに答えるときは, 分かったことだけを
- * 残せるように, 問い方を「どうなっているか」にする. 線は, 次の問いに引き継げるように残す (次の問いで測るものを
+ * 「使ってよいか」と「どれにするか」はモデルを作って測ってから答える. 問題を付けずに答えるときは, 分かったことだけを
+ * 残せるように, 問い方を「どうなっているか」にする. 線は次の問いに引き継げるように残す (次の問いで測るものを
  * 替えたら引き継がない)
  *
  * @param question - 答える問い
@@ -309,7 +309,7 @@ export type OpenSent =
   | { status: 'saved'; next: string | null }
   /** 見ている間に, ほかの画面で変わっていた (`now` は読み直したテーマ) */
   | { status: 'changed'; now: Theme }
-  /** 断られたか, 届かなかった (`conflict` は, テーマは変わっていないのに, 今の記録と合わずに断られたか) */
+  /** 断られたか, 届かなかった (`conflict` はテーマは変わっていないのに, 今の記録と合わずに断られたか) */
   | { status: 'failed'; message: string; conflict: boolean }
 
 /**
@@ -377,7 +377,7 @@ function withoutAdded(
  * @param touched - 送ったときに触っていた欄
  * @param seen - 送ったときの, 答えを書き始めたときの番号
  * @param now - 読み直したテーマ
- * @returns 触った欄の値と, 答えを書き始めたときの番号. 番号を今のものに進めるのは, 触っていない答えの欄も残したか,
+ * @returns 触った欄の値と, 答えを書き始めたときの番号. 番号を今のものに進めるのは触っていない答えの欄も残したか,
  *   残す答えが無いときだけ
  */
 export function openDraftAfter(
@@ -491,7 +491,7 @@ const savedText = (touched: Partial<OpenForm>, seen: number | null): string | nu
 
 /** 送り終えた書きかけを消す. ほかの画面で書いた別の書きかけに替わっていれば, 残す */
 export function dropOpenDraft(theme: Theme, question: Question, touched: Partial<OpenForm>): void {
-  // もう足した次の問いは, 読むときに除いている
+  // もう足した次の問いは読むときに除いている
   const mine = [touchedOf(readSaved(theme, question)), readOpenDraft(theme, question)]
   if (mine.some((item) => sameValue(item, touched))) writeOpenDraft(theme, question, {})
 }

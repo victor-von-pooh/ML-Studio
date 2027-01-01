@@ -18,7 +18,7 @@ export async function post<T>(page: Page, url: string, data: unknown): Promise<T
   return (await response.json()) as T
 }
 
-/** 問題にモデルを付け, 推論パッケージを作る. 重みは, 問題の学習のプロジェクトの出力先に置く */
+/** 問題にモデルを付け, 推論パッケージを作る. 重みは問題の学習のプロジェクトの出力先に置く */
 export async function makeBundle(page: Page, project: string, from: string, parts: object) {
   const dir = path.join(HOME, 'ml-projects', `side-by-side-${project}`)
   const weights = path.join(dir, 'outputs', 'run', 'model.pt')
@@ -32,7 +32,7 @@ export async function makeBundle(page: Page, project: string, from: string, part
 }
 
 /**
- * 開いている見比べで, 決めたほうのモデルをキーで選んでいく関数を返す. picksNew は, その番号の組で新しい
+ * 開いている見比べで, 決めたほうのモデルをキーで選んでいく関数を返す. picksNew はその番号の組で新しい
  * モデルを選ぶか. 見終わるまで画面と API はどちらのモデルかを明かさないので, 記録のファイルで知る
  */
 export function chooser(page: Page, made: string, picksNew: (number: number) => boolean) {

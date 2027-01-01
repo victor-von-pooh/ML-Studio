@@ -28,7 +28,7 @@ describe('段階の中の行き先', () => {
     expect(stagePathUrl('data', '/x', null, '傘')).toBe('/data/x')
   })
 
-  it('part を外した場所は, 段だけが違う URL を同じに扱う', () => {
+  it('part を外した場所は段だけが違う URL を同じに扱う', () => {
     expect(hrefWithoutPart('/infer/results/a?project=111111111111&part=%E5%82%98')).toBe(
       '/infer/results/a?project=111111111111',
     )
@@ -94,7 +94,7 @@ describe('答えと次の問いの画面と, テーマの画面の URL', () => {
     expect(open('/themes/AAAA')).toMatchObject({ home: true, theme: null, url: '/' })
   })
 
-  it('問いから始める画面は, 開いたときの問題と段を外して開く', () => {
+  it('問いから始める画面は開いたときの問題と段を外して開く', () => {
     window.history.replaceState(null, '', '/themes/new/?project=111111111111&part=a')
     expect(resolveLocation(true)).toMatchObject({
       start: true,

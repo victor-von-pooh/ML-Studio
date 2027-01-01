@@ -2,7 +2,7 @@ import { failureText } from './auth'
 import { nameOf, type ScreenNames } from './names'
 import { countText, nounOf, type Unit } from './units'
 
-// テーマの値. テーマは, 1 つの目指すことのために順に答えていく問いと, 確定した答えと, 答えを測る評価を
+// テーマの値. テーマは 1 つの目指すことのために順に答えていく問いと, 確定した答えと, 答えを測る評価を
 // まとめたもの. `/api/studio/themes` と `/api/studio/problems/{識別子}/answer` の応答の形と, 画面に出す文を
 // ここで決める
 
@@ -145,7 +145,7 @@ export interface Dropped {
 /** 評価 */
 export interface Evaluation extends EvaluationInput {
   id: string
-  /** 取り分けた記録 (まだ取り分けていなければ null). 取り分けた後の `data` は, 評価に使う行になる */
+  /** 取り分けた記録 (まだ取り分けていなければ null). 取り分けた後の `data` は評価に使う行になる */
   set_aside: SetAside | null
   /** 方策を動かす環境が実機につながらないと, 人が確かめた時刻 (確かめていなければ null) */
   simulated_at: string | null
@@ -171,7 +171,7 @@ function firstSplitOf({ id, set_aside, added }: Evaluation): { id: string; diges
  * 後から行を足した評価と, 元の評価の組か
  *
  * 足した後の評価には元の評価の行が入っているので, 元の評価で測ったモデルとも比べられる. 比べる方法を人の目に
- * 替えた評価は, 同じ行を使うので, 識別子が違っても同じとみなす
+ * 替えた評価は同じ行を使うので, 識別子が違っても同じとみなす
  */
 export function isAddedPair(first: Evaluation, second: Evaluation): boolean {
   const [one, other] = [firstSplitOf(first), firstSplitOf(second)]
@@ -184,7 +184,7 @@ export function isAddedPair(first: Evaluation, second: Evaluation): boolean {
 const hasAddedRows = (added: Added[], earlier: Added[]): boolean =>
   earlier.every((item, index) => added[index]?.digest === item.digest)
 
-/** 方策を環境で動かして比べる評価か (動かす回数があるのは, 方策の問題から作った評価だけ) */
+/** 方策を環境で動かして比べる評価か (動かす回数があるのは方策の問題から作った評価だけ) */
 export const runsPolicies = ({ method, data }: EvaluationInput): boolean =>
   method === 'environment' && data?.options?.episodes != null
 
@@ -218,7 +218,7 @@ const POLICY_WORDS: typeof MODEL_WORDS = {
   example: '例: 報酬を変えると、さらに良くなるか',
 }
 
-/** 学習して作ったものに合わせた言葉 (`policy` は, 方策か) */
+/** 学習して作ったものに合わせた言葉 (`policy` は方策か) */
 export const wordsOf = (policy: boolean) => (policy ? POLICY_WORDS : MODEL_WORDS)
 
 /** 次の問いに引き継ぐほうの名前 (方策の問題では「新しい方策」のように言い換える) */
@@ -454,7 +454,7 @@ export interface Conclusion {
 
 /** 見直しが必要な所 (問いの線など, 評価, 前提の問い) */
 export interface Mark {
-  /** compared は, 比べる相手にした, 直接の前提でない問い, begun は, 問題を始めた層を選んだ問い */
+  /** compared は比べる相手にした, 直接の前提でない問い, begun は問題を始めた層を選んだ問い */
   target: 'question' | 'evaluation' | 'premise' | 'compared' | 'begun'
   id: string
 }
@@ -483,7 +483,7 @@ export interface Question {
   text: string
   kind: QuestionKind
   /**
-   * 評価の識別子. 問題の無い問いは, 測るものが無いので null. そこに引き継ぐ評価の無い問題を作ると, 答えを確定
+   * 評価の識別子. 問題の無い問いは測るものが無いので null. そこに引き継ぐ評価の無い問題を作ると, 答えを確定
    * するまで null のままになる
    */
   evaluation: string | null
@@ -518,7 +518,7 @@ export interface Question {
    */
   borrows: boolean
   premises: Premise[]
-  /** 「このままでよい」とした記録 (`unmeasured` は, 測り直さずに認めたときの訳. 測り直していれば null) */
+  /** 「このままでよい」とした記録 (`unmeasured` は測り直さずに認めたときの訳. 測り直していれば null) */
   kept: { basis: Basis; kept_at: string; unmeasured: string | null } | null
   conclusions: Conclusion[]
   marks: Mark[]
@@ -637,7 +637,7 @@ export const dataSourceOf = ({ data, set_aside }: Evaluation): string | null =>
  */
 export function dataNameOf(theme: Theme, source: string): string {
   const name = lastName(source)
-  // テーマに写した環境のフォルダの名前は, 人が読んで分かるものではない
+  // テーマに写した環境のフォルダの名前は人が読んで分かるものではない
   const kept = theme.evaluations.some((item) => runsPolicies(item) && item.data?.source === source)
   if (kept && KEPT_FOLDER.test(source)) return 'テーマに残した環境'
   const doubled = theme.evaluations
@@ -743,7 +743,7 @@ export const takingText = (unit: Unit): string =>
 
 /** どちらにも入れなかった行があれば, 足しても元の行の数にならない理由を文にする (無ければ空) */
 const excludedText = (count: number, unit: Unit) =>
-  count === 0 ? '' : `重複として使わない ${countText(count, unit)}は、どちらにも入れていません。`
+  count === 0 ? '' : `重複として使わない ${countText(count, unit)}はどちらにも入れていません。`
 
 /**
  * 評価に使う行を除いて問題に渡した行の数と, その数え方
@@ -817,7 +817,7 @@ export function heldEvaluation(theme: Theme, question: Question): Evaluation | u
 /**
  * 問いの問題が引き継ぐ元の問題を測った評価 (元の問題の問いがテーマから外れていれば, 問いを測るもの)
  *
- * 別のものを測る問いでも, 引き継ぐデータと, 先に取り分ける行は, 元の問題のものになる
+ * 別のものを測る問いでも, 引き継ぐデータと, 先に取り分ける行は元の問題のものになる
  *
  * @param theme - テーマ
  * @param asked - テーマの中の問いか, 次の問いの始まり方
@@ -845,15 +845,15 @@ export const nextChoiceOf = (choices: NextChoice[], choice: MeasureChoice): Next
 /**
  * この問いと同じ測り方で次へ進んでも, 何で測るかがまだ決まらないか
  *
- * 問題の無い問いは, 答えを確定しても何で測るかが決まらない. 前の問いから引き継ぐものがあれば, 「別のもの」も選べる
+ * 問題の無い問いは答えを確定しても何で測るかが決まらない. 前の問いから引き継ぐものがあれば, 「別のもの」も選べる
  */
 const isUndecided = (question: Question | null): boolean =>
   question?.problem === null && nextChoiceOf(question.next_choices, NEW_MEASURE) === null
 
 /** 何で測るかが, 次の問いへ進んでもまだ決まらないことの文 */
-const UNDECIDED = '何で測るかは、まだ決まっていません。次の問いの答えを決めるときに決めます。'
+const UNDECIDED = '何で測るかはまだ決まっていません。次の問いの答えを決めるときに決めます。'
 
-/** 測り方を替えなければ, 次の問いを何で測るかの文 (`question` は, まだテーマに無ければ null) */
+/** 測り方を替えなければ, 次の問いを何で測るかの文 (`question` はまだテーマに無ければ null) */
 export const sameMeasureText = (question: Question | null): string =>
   isUndecided(question) ? UNDECIDED : '次の問いも、この問いと同じ測り方にします。'
 
@@ -901,7 +901,7 @@ export function measureText(
   choice: MeasureChoice,
 ): string {
   if (choice === NEW_MEASURE)
-    return '前のモデルとは比べません。何で測るかは、次の問いの答えを決めるときに決めます。'
+    return '前のモデルとは比べません。何で測るかは次の問いの答えを決めるときに決めます。'
   const next = nextChoiceOf(question?.next_choices ?? [], choice)
   if (theme === null || next === null)
     return isUndecided(question) ? UNDECIDED : '測る項目と、評価に使うデータを替えません。'
@@ -961,7 +961,7 @@ export function keepsChoice(
   }
   const differs = question.next_choices.some((item) => isSame(item.choice))
   if (choice === null) return !differs || isUndecided(question)
-  // 別のものを測ると決めた問いは, 答えを確定すると, 初めて使う評価を持つ
+  // 別のものを測ると決めた問いは答えを確定すると, 初めて使う評価を持つ
   const first = theme.questions.find((item) => isSame(item.evaluation))
   return choice === NEW_MEASURE && evaluation !== null && differs && first === added
 }
@@ -996,7 +996,7 @@ export const followingWith = (
 /**
  * 今の評価に使う行を除いたデータを渡した問いか
  *
- * 後から足した行は, その問いのモデルが学習に使っていないと確かめてあるので, 足す前の行を除いて渡していればよい
+ * 後から足した行はその問いのモデルが学習に使っていないと確かめてあるので, 足す前の行を除いて渡していればよい
  */
 const hasCurrentRows = ({ set_aside, added }: Evaluation, { passed }: Question) =>
   set_aside !== null &&
@@ -1042,7 +1042,7 @@ export function againOf(theme: Theme, question: Question): Again | null {
   if (!same || project !== taken.problem) return null
   const used = nounOf(unitOf(theme, evaluation.id))
   return {
-    text: `${name}から、今と違う文で次の問いを足し直すと、評価に使う${used}を除いたデータを渡します。今の問いとモデルは、そのまま残ります。`,
+    text: `${name}から、今と違う文で次の問いを足し直すと、評価に使う${used}を除いたデータを渡します。今の問いとモデルはそのまま残ります。`,
     name,
     project,
   }
@@ -1089,7 +1089,7 @@ function takenRowsText(
   const same =
     given.length > 0
       ? given.every((item) => item.passed?.rest_rows === taken.rest_rows)
-      : // 比べる方法を替えた組の評価は, 同じ記録を持ち, 後から行を足した評価は, 残りの行が同じ
+      : // 比べる方法を替えた組の評価は, 同じ記録を持ち, 後から行を足した評価は残りの行が同じ
         theme.evaluations.every(
           (item) =>
             item.set_aside === null ||
@@ -1111,7 +1111,7 @@ function takenRowsText(
  */
 export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsNote[] {
   const asked = theme.questions.filter((item) => item.evaluation === evaluation.id)
-  // 比べる相手の無い問いは, 前のモデルと同じ行で測ることが無い
+  // 比べる相手の無い問いは前のモデルと同じ行で測ることが無い
   const used = asked.filter((item) => item.compares_with !== null)
   const taken = evaluation.set_aside
   const unit = unitOf(theme, evaluation.id)
@@ -1140,7 +1140,7 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
       theme,
       lost,
       (names, { passed }) =>
-        `${names}は、前のモデルと同じ${noun}では比べられません。${passed?.reason}`,
+        `${names}は前のモデルと同じ${noun}では比べられません。${passed?.reason}`,
     ),
   ]
 }
@@ -1173,7 +1173,7 @@ function laterRows(before: Partial<EvaluationRows>, now: Partial<EvaluationRows>
 /**
  * 評価の変わった所を文にする
  *
- * 名前だけの直しは, 測った数が変わらないので入れない. 同じデータから評価に使う行を取り分けたことも,
+ * 名前だけの直しは測った数が変わらないので入れない. 同じデータから評価に使う行を取り分けたことも,
  * 使う人がデータを替えたのではないので入れない. ただし, 取り分け直して別の行になったことと, 後から行を足し
  * たことは伝える
  *
@@ -1283,7 +1283,7 @@ function begunChange(theme: Theme, begun: Begun | null, id: string): string {
   )
   const name = questionNameOf(theme, id)
   return same
-    ? `${from}${name}の今の答えの層は、モデルの重みの版が違います。`
+    ? `${from}${name}の今の答えの層はモデルの重みの版が違います。`
     : `${from}${name}の今の答えでは選んでいません。`
 }
 
@@ -1352,7 +1352,7 @@ export function themeChanges(
     ]
   }
   if (before === null)
-    return [`この問題は、テーマ「${after.goal}」の問いになりました。`, ...confirmed(0)]
+    return [`この問題はテーマ「${after.goal}」の問いになりました。`, ...confirmed(0)]
   const changes: string[] = []
   if (before.goal !== after.goal) changes.push(`目指すことが「${after.goal}」に変わりました。`)
   const old = before.questions.find((item) => item.id === id)

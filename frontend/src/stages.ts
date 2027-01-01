@@ -78,7 +78,7 @@ function pairName(pair: string): string {
 
 /**
  * 検索の文字列の 1 つの引数を入れ替える (他の引数は書き方のまま残し, その名前の組だけを替える.
- * null は外す. 新しく入れる組は, 前に組があった所か末尾に置く)
+ * null は外す. 新しく入れる組は前に組があった所か末尾に置く)
  */
 function searchWith(search: string, name: string, value: string | null): string {
   const pairs = search

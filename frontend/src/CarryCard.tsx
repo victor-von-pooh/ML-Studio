@@ -55,7 +55,7 @@ export function CarryCard({
             ))}
           </div>
           <p id={`${id}-note`} className="mt-1.5 text-[13px] text-ink-2">
-            {`前の${thing}は、問題「${previous.name}」で${made}${thing}です。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。`}
+            {`前の${thing}は問題「${previous.name}」で${made}${thing}です。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。`}
           </p>
         </fieldset>
       )}

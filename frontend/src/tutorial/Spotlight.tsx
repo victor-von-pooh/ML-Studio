@@ -81,7 +81,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 動きで移し, 同じ要素がスクロールや描き直しで動いたときは, 遅れずに付いていく
   const ringOn = useRef<Element | null>(null)
   // 枠を光らせている要素が最後に見えていたときの, 手順の番号と phase (stranded と同じ形). その要素が消えたときに
-  // 吹き出しを前の置き場所に残すのは, 今の手順と phase で見えていた要素だけにする (前の手順で光らせたまま隠れて
+  // 吹き出しを前の置き場所に残すのは今の手順と phase で見えていた要素だけにする (前の手順で光らせたまま隠れて
   // 画面に残った要素が, 次の手順で消えたとみなされ, その手順の間ずっと吹き出しが前の置き場所に残るのを防ぐため)
   const litStage = useRef<string | null>(null)
   const glideUntil = useRef(0)
@@ -112,7 +112,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const placed = useRef(false)
   // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」(最後の手順では「案内を閉じる」) に focus を移す
   // (キーボードでも続けて進めるように). 吹き出しを消して移している間は移さず, 出してから移す (見えない
-  // 「次へ」に focus を置かないため). focusLater は, focus をまだ移していないかどうか
+  // 「次へ」に focus を置かないため). focusLater は focus をまだ移していないかどうか
   const nextButton = useRef<HTMLButtonElement>(null)
   const focusLater = useRef(false)
   // focus を後で移すと決めたときに focus があった所. 吹き出しを出すまでの間に使う人が別の所へ focus を移していたら,
@@ -328,7 +328,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }, [phase, index])
   // 使う人がする所を待っている間 (ファイルを選ぶ, 使う人が決める確認)
   const waiting = phase === 'running' && asking !== null
-  // 待ち終えた後は, 次の文を出すまで最後の待つ文を出しておく (待つ前の文へ戻さない)
+  // 待ち終えた後は次の文を出すまで最後の待つ文を出しておく (待つ前の文へ戻さない)
   const text =
     phase === 'paused'
       ? '画面を触ったので、入れるのを止めました。続きを任せるか、自分で進めるかを選んでください。'
@@ -369,8 +369,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 文が見え始めた時刻と消え始めた時刻を, e2e で本当の速さの動きを測るときの記録に残す. 見え始めた時刻は
   // 案内にも伝える (文を出しておく時間を, 見え始めてから測るため)
   const { onShown } = guide
-  // 案内に伝えた, 見せている文と見せ始めた時刻. hidden は, その文のまま吹き出しを消して移し始めた時刻 (消して
-  // いなければ null). logged は, 消え始めたことを記録に残した文 (同じ文の消え始めを 2 度残さないため)
+  // 案内に伝えた, 見せている文と見せ始めた時刻. hidden はその文のまま吹き出しを消して移し始めた時刻 (消して
+  // いなければ null). logged は消え始めたことを記録に残した文 (同じ文の消え始めを 2 度残さないため)
   const seen = useRef<{ text: string; at: number; hidden: number | null; logged: string | null }>({
     text: '',
     at: 0,

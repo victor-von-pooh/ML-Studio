@@ -68,7 +68,7 @@ test('2 つのモデルが作った文を見比べて答えを確定する. 数�
   const first = await openWriting(page)
   await makeWriter(page, first, '前の版', 0)
 
-  // 1 つ目の問いは, 正解との近さの数字で測って答える
+  // 1 つ目の問いは正解との近さの数字で測って答える
   await page.goto(`/themes/next?project=${first}`)
   const headline = page.getByTestId('measured-headline')
   await expect(headline).toHaveText(/^CER は /, ANSWER_SHOWN)

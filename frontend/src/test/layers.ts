@@ -42,7 +42,7 @@ export const gapOf = (side: GapSide): LayerGap => ({
   side,
 })
 
-/** 値を求められず, 比べられなかった差 (ML-Provide は, 差を null, 向きを unsure にして返す) */
+/** 値を求められず, 比べられなかった差 (ML-Provide は差を null, 向きを unsure にして返す) */
 export const NO_GAP: LayerGap = { value: null, side: 'unsure' }
 
 /** 手がかりがあるかを言える項目 */

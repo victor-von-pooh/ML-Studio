@@ -95,7 +95,7 @@ describe('問題の無い問いに送る内容', () => {
     })
   })
 
-  it('測った表は, 文を直して送り直しても残っているままの形で送り, 知らせは直せる限界に入れない', () => {
+  it('測った表は文を直して送り直しても残っているままの形で送り, 知らせは直せる限界に入れない', () => {
     const measured = [layersOf(), baselineOf()]
     const { notes } = layersOf().source
     const evidence = [evidenceWith(measured[0]!), numbersOf(), evidenceWith(measured[1]!)]
@@ -352,7 +352,7 @@ describe('これから付ける問題', () => {
 
   it('始まり方に合わせて, 新しい問題の名前か, 引き継ぐものを伝える', () => {
     expect(making(following())).toBe(
-      '次の問いの文を名前にした、新しい問題を作ります。データは、作った後の画面で選びます。',
+      '次の問いの文を名前にした、新しい問題を作ります。データは作った後の画面で選びます。',
     )
     expect(making(following(carriedOf()))).toMatch(
       /^前の問題「需要」の設定、データ、.+を引き継いだ問題を作ります。/,
@@ -375,7 +375,7 @@ describe('これから付ける問題', () => {
       '次の問いの文を名前にした、新しい問題を作ります。層を測ったデータ (voices) と、使うモデルと層 (someone/speech の層 8) を、初めから入れておきます。',
     )
     expect(from(following(carriedOf()))).toBe(
-      '前の問題「需要」の答えとデータを引き継ぎ、使うモデルと層 (someone/speech の層 8) を入れた問題を作ります。層を測ったデータ (voices) は入れません。分析の手順、モデルの定義、学習の設定は、前のモデルに合わせたものなので引き継ぎません。',
+      '前の問題「需要」の答えとデータを引き継ぎ、使うモデルと層 (someone/speech の層 8) を入れた問題を作ります。層を測ったデータ (voices) は入れません。分析の手順、モデルの定義、学習の設定は前のモデルに合わせたものなので引き継ぎません。',
     )
     // 前の問題のデータで測っていれば, 引き継ぐデータと同じ
     const { data } = startLayerOf()
@@ -391,7 +391,7 @@ describe('これから付ける問題', () => {
     const from = (evaluation: Evaluation, data = startLayerOf().data) =>
       makingText(theme(evaluation), following(), '次の問い', startLayerOf({ data }))
     const told =
-      '次の問いの文を名前にした、新しい問題を作ります。使うモデルと層 (someone/speech の層 8) を、初めから入れておきます。層を測ったデータ (voices) は、評価に使う分が入っていれば除いてから入れます。入れられなければ、作った後の画面に理由を出します。'
+      '次の問いの文を名前にした、新しい問題を作ります。使うモデルと層 (someone/speech の層 8) を、初めから入れておきます。層を測ったデータ (voices) は評価に使う分が入っていれば除いてから入れます。入れられなければ、作った後の画面に理由を出します。'
     // 同じ場所のデータでも, 別の場所のデータでも, 中身を比べるまでは分からない
     const { data } = startLayerOf()
     expect(from(evaluationOf({ data }))).toBe(told)
@@ -411,11 +411,11 @@ describe('これから付ける問題', () => {
     expect(held({ start: null })).toBeUndefined()
   })
 
-  it('引き継ぐ元の問題の評価は, 元の問いのものを先に見て, 外れていればこれから付ける問題のものにする', () => {
+  it('引き継ぐ元の問題の評価は元の問いのものを先に見て, 外れていればこれから付ける問題のものにする', () => {
     const { id } = evaluationOf()
     const held = (changed: Partial<Question>) => sourceEvaluation(theme(), following(changed))?.id
     expect(held(carriedOf())).toBe(id)
-    // 別のものを測る問いでも, 引き継ぐデータと取り分ける行は, 元の問題のもの
+    // 別のものを測る問いでも, 引き継ぐデータと取り分ける行は元の問題のもの
     expect(held({ ...carriedOf(), start: { kind: 'carried', evaluation: null } })).toBe(id)
     expect(held({ ...carriedOf(), source: null })).toBe(id)
     expect(held({})).toBeUndefined()

@@ -174,7 +174,7 @@ it('並べた値と差と違う設定を出し, 初めは今までと同じモ�
     '0.4000.360〜0.440',
   ].entries())
     expect(shown[place]).toContain(value)
-  // 前のモデルは, 並んでいても答えの元には選べない
+  // 前のモデルは並んでいても答えの元には選べない
   expect(lined.getAllByRole('radio')).toHaveLength(3)
   expect(radio('別の行の木')).toHaveAccessibleDescription(REASON)
   expect(lined.queryByRole('button')).toBeNull()
@@ -206,11 +206,11 @@ it('選び直すと, 表を出したまま答えを求め直し, 選んだモデ
   press('確定する')
   await waitFor(() => expect(confirmed()).toHaveLength(1))
   expect(confirmed()[0]).toMatchObject({ result: OTHER, chosen: OTHER, measurement: 'm2' })
-  // 確定した後は, 次に開いたときに前の選び方を引きずらない
+  // 確定した後は次に開いたときに前の選び方を引きずらない
   await waitFor(() => expect(readDraft(PROBLEM).chosen).toBeUndefined())
 })
 
-it('選んだモデルは, 画面を開き直しても選んだままにし, 並びから消えていれば外す', async () => {
+it('選んだモデルは画面を開き直しても選んだままにし, 並びから消えていれば外す', async () => {
   const replies: Answer[] = [
     [200, linedOf('深い木の答え')],
     [200, linedOf('浅い木の答え', 'm2')],
@@ -252,7 +252,7 @@ it('書いた文は選び直しても残し, 今のモデルに合うかを確�
   expect(box('分かったこと')).toHaveValue('浅い木の答え')
 })
 
-it('結果を見て緩めた線の注意は, モデルを選び直しても消えない', async () => {
+it('結果を見て緩めた線の注意はモデルを選び直しても消えない', async () => {
   const { confirmed } = await open([
     [200, linedOf('深い木の答え')],
     [200, linedOf('深い木の答え')],

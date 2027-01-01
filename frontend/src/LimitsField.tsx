@@ -72,7 +72,7 @@ export function LimitsField({
     <div className="flex flex-col items-start gap-3">
       {fixed.length > 0 && (
         <div className="text-[15px]">
-          <p className="text-ink-2">次の限界は、答えに必ず残ります。</p>
+          <p className="text-ink-2">次の限界は答えに必ず残ります。</p>
           <ul aria-label="必ず残る限界" className="mt-1 list-disc pl-5 text-ink">
             {fixed.map((text) => (
               <li key={text}>{text}</li>

@@ -65,7 +65,7 @@ const answered = (changed: Partial<AnswerSource> = {}) =>
     ...changed,
   })
 
-/** 答えを決める画面を開く. later は, 1 回目の確定が断られた後に読み直す元の値 */
+/** 答えを決める画面を開く. later は 1 回目の確定が断られた後に読み直す元の値 */
 async function open(source: AnswerSource, later?: AnswerSource) {
   const reply: Answered = { theme: themeOf(), question: FIRST, next: null, failure: null }
   const done: Answer = [201, reply]
@@ -159,7 +159,7 @@ describe('数の表を書く', () => {
     press('1 行目を消す')
     expect(box('1 行目の名前')).toHaveValue('郊外')
     expect(screen.getByRole('button', { name: '1 行目を消す' })).toHaveFocus()
-    // 最後の 1 行は, 欄を残して中身だけを消す
+    // 最後の 1 行は欄を残して中身だけを消す
     press('1 行目を消す')
     expect(box('1 行目の名前')).toHaveValue('')
     press('数の表を消す')
@@ -217,7 +217,7 @@ describe('数の表を書く', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'どうなっているか' }))
     press('数の表を足す')
     write('1 行目の名前', '駅前')
-    const warning = '数の表は、このままでは残りません。'
+    const warning = '数の表はこのままでは残りません。'
     expect(screen.queryByText(warning)).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
     expect(screen.queryByTestId('numbers-field')).toBeNull()
@@ -306,7 +306,7 @@ describe('表計算ソフトからの貼り付け', () => {
     press('確定する')
     await screen.findByTestId('field-error')
     expect(box(PASTE)).toHaveAccessibleDescription(
-      /この欄の行は、まだ表に入っていません。「貼り付けた行を足す」を押すか、要らなければ欄を空にしてください。$/,
+      /この欄の行はまだ表に入っていません。「貼り付けた行を足す」を押すか、要らなければ欄を空にしてください。$/,
     )
     expect(sent).toHaveLength(0)
   })
@@ -373,7 +373,7 @@ describe('数の表のある答えを開き直したとき', () => {
   it('数を直していなければ次の問いだけを足し, 数だけを直しても答えを確定し直す', async () => {
     const { sent } = await open(answered())
     expect(screen.getByRole('button', { name: '次の問いへ進む' })).toBeInTheDocument()
-    // 必ず残る限界は, 直せる欄に入れない
+    // 必ず残る限界は直せる欄に入れない
     expect(fixed()).toEqual([ORIGIN, NO_RANGE, NO_COUNT])
     expect(box('限界 1')).toHaveValue('8 月だけの数。')
     expect(screen.queryByRole('textbox', { name: '限界 2' })).toBeNull()
@@ -453,7 +453,7 @@ describe('数の表のある答えを開き直したとき', () => {
     await open(answered({ keeps: false, renewed: true }))
     expect(box('分かったこと')).toHaveValue('12 店のうち 3 店で発注を増やす。')
     expect(box('1 行目の名前')).toHaveValue('駅前')
-    // 必ず残る限界は, 前の答えの限界として勧めない
+    // 必ず残る限界は前の答えの限界として勧めない
     expect(screen.queryByText(ORIGIN, { selector: '[aria-label="限界"] *' })).toBeNull()
     expect(screen.getAllByText(ORIGIN)).toHaveLength(1)
   })
@@ -514,7 +514,7 @@ describe('ML-Studio が測った数の表のある答えを開き直したとき
     expect(within(screen.getByTestId('measured-tables')).getAllByRole('table')).toHaveLength(2)
     fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
     expect(screen.queryByTestId('measured-tables')).toBeNull()
-    expect(screen.getByText('数の表は、このままでは残りません。')).toBeInTheDocument()
+    expect(screen.getByText('数の表はこのままでは残りません。')).toBeInTheDocument()
   })
 })
 
@@ -639,7 +639,7 @@ describe('数の表を見る', () => {
       [0.5, 0.41034482758620694, 0.5896551724137931],
     ]
     expect(texts(rates)).toEqual(['0.989 | 0.948〜1.000 | 1,234', '0.500 | 0.410〜0.590 | 1,234'])
-    // 大きい数の整数の桁は丸めない. 小さい数は, 有効数字を 3 桁残す
+    // 大きい数の整数の桁は丸めない. 小さい数は有効数字を 3 桁残す
     expect(texts([[88577707.46041666, 81234567.891, 95123456.1]])).toEqual([
       '88,577,707 | 81,234,568〜95,123,456 | 1,234',
     ])
@@ -668,7 +668,7 @@ describe('数の表を見る', () => {
     expect(texts([[1.23456e-9, 1.1e-9, 1.4e-9]])).toEqual(['1.23e-9 | 1.10e-9〜1.40e-9 | 1,234'])
     expect(texts([[-0.25, -0.5, -0]])).toEqual(['-0.250 | -0.500〜0.000 | 1,234'])
     expect(texts([[0, 0, 0]])).toEqual(['0 | 0〜0 | 1,234'])
-    // 手で書いた数は, 書いたとおりに出す
+    // 手で書いた数は書いたとおりに出す
     expect(texts([[0.9888888888888889, 0.94837, 1]], tableOf())).toEqual([
       '0.9888888888888889 | 0.94837〜1 | 1,234',
     ])

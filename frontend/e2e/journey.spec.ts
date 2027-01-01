@@ -33,12 +33,12 @@ import { expectMarks } from './stage-marks.ts'
 // プロジェクト, 書き出したデータセット, 保存したモデルの定義, 学習の実験) を次の段階が
 // ML-Studio で選んだ問題から読むことを確かめ, 段階の間で値やファイルを手でコピーしない.
 // テストが決める手元の場所は無い (手元のデータは e2e/serve.sh が作り, テストが問題に入れ,
-// 学習のプロジェクトは既定の場所に書き出す). 推論するデータは, 学習に使ったデータセットの
+// 学習のプロジェクトは既定の場所に書き出す). 推論するデータは学習に使ったデータセットの
 // テスト用の分割を推論の段階の画面で選ぶ
 
 /**
  * 画面に残る英字のキーを確かめ (checkEnglish), チュートリアルの欄の名前を照らすための画面の文字を集める.
- * 英字を確かめる場面は, チュートリアルの 4 章から 6 章の手順で開く主な画面と同じなので, 同じ所で集める
+ * 英字を確かめる場面はチュートリアルの 4 章から 6 章の手順で開く主な画面と同じなので, 同じ所で集める
  */
 async function checkScreen(
   page: Page,
@@ -284,7 +284,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     page.getByRole('region', { name: '選んだ問題', exact: true }).getByText(name, { exact: true }),
   ).toBeVisible(STAGE_SHOWN)
   await expect(page.getByRole('link', { name: sourceName, exact: true })).toBeVisible(STAGE_SHOWN)
-  // ML-Studio のバーの次にすることは, このデータの書き出しを指す. ボタンを押すと,
+  // ML-Studio のバーの次にすることはこのデータの書き出しを指す. ボタンを押すと,
   // このデータの画面が「調整する」の欄を開いて出る
   await page
     .getByRole('region', { name: '次にすること', exact: true })
@@ -303,7 +303,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   )
 
   await expectMarks(page, ['done', 'done', 'none', 'waiting', 'waiting'], 'モデルの作成・選定')
-  // データの分析の段階にいる間の次にすることは, 次の段階の操作なので段階の名前を前に出す
+  // データの分析の段階にいる間の次にすることは次の段階の操作なので段階の名前を前に出す
   await expect(page.getByTestId('next-step-title')).toHaveText(
     'モデルの作成・選定の段階で、入力と出力を作る',
   )
@@ -388,7 +388,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       .getByRole('navigation', { name: '段階' })
       .getByRole('link', { name: '学習・評価 (実行中)', exact: true }),
   ).toBeVisible()
-  // ジョブの画面は, 学習の後に評価と推論パッケージを書き出してから状態の目印を「完了」にする
+  // ジョブの画面は学習の後に評価と推論パッケージを書き出してから状態の目印を「完了」にする
   // (書き出しの間は「終了処理中」). 目印は「状態: 完了」などの名前で選ぶ. 失敗か中断で
   // 止まったら, ジョブの画面の文を付けてすぐ落とす
   const main = page.getByRole('main')
@@ -418,7 +418,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await words.look(page)
   await page.goto(runUrl)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
-  // バーの次にすることは, 開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
+  // バーの次にすることは開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
   // 判定を見て決めるので「実験の一覧から登録」)
   const red = await verdict.getByRole('heading', { name: RED_VERDICT_NAME }).isVisible()
   await expect(
@@ -434,7 +434,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // パッケージの実験から見つける). 赤の実験しか無ければ, 「実験の一覧から登録」で承知の上で
   // 登録してから分割を選ぶ
   const { bundleName, automatic } = await reachBundle(page, name)
-  // 自動で登録するのは, 実験が赤でないときだけ
+  // 自動で登録するのは実験が赤でないときだけ
   expect(automatic).toBe(!red)
   const bundleUrl = page.url()
   // 選んだ問題の実験から登録した推論パッケージは登録と同時にその問題につながる
@@ -508,7 +508,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 問題の設定の値が変わる. 「1 枚に書き出す」で開いたタブに根拠と前提が入る (結果が当てにならないときは, 結論の文は無い)
   const conclusionCard = page.getByRole('region', { name: '結論', exact: true })
   await expect(conclusionCard).toContainText(`12 人のうち ${chosen} 人`)
-  // 理由は, 理由の欄か, 結果が失敗のときは結論のカードの中に出る (失敗のときは欄が無い)
+  // 理由は理由の欄か, 結果が失敗のときは結論のカードの中に出る (失敗のときは欄が無い)
   await expect(
     page
       .getByRole('region', {
@@ -535,7 +535,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const before = await savedDecision()
   expect(before).not.toBeNull()
   expect(before?.budget).not.toBe(0)
-  // 小さなデータの結果の判定は, 学習の結果で当てにならない (赤) か, 差がはっきりしない (黄) か判定できない (灰) かが変わる
+  // 小さなデータの結果の判定は学習の結果で当てにならない (赤) か, 差がはっきりしない (黄) か判定できない (灰) かが変わる
   const shaky =
     (await page.locator('[data-verdict]').first().getAttribute('data-verdict')) === 'unreliable'
   const sheetTab = page.waitForEvent('popup')
@@ -543,7 +543,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const sheet = await sheetTab
   const unreliableNote = sheet.getByText('この結果は当てにならないため、結論の文は書かない。')
   if (shaky) {
-    // 当てにならない結果の 1 枚は, 結論の文を書かず, 赤のラベルと根拠だけを書く
+    // 当てにならない結果の 1 枚は結論の文を書かず, 赤のラベルと根拠だけを書く
     await expect(sheet.locator('[data-verdict]')).toHaveClass(/red/)
     await expect(sheet.locator('[data-conclusion]')).toHaveCount(0)
     await expect(unreliableNote).toBeVisible()
@@ -589,7 +589,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     name: `全ての推論パッケージを出す (出さなければ、選んだ問題「${name}」の推論パッケージだけ)`,
     exact: true,
   })
-  // 推論パッケージの一覧は, 保存場所に溜まった問題と推論パッケージの数で読み込みに数秒かかる
+  // 推論パッケージの一覧は保存場所に溜まった問題と推論パッケージの数で読み込みに数秒かかる
   await expect(showAll).not.toBeChecked(STAGE_SHOWN)
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('listitem')).toHaveCount(1)
@@ -674,7 +674,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       text: '開いている学習のプロジェクトは選んだ問題のものではありません',
       button: 'プロジェクトの画面へ',
       heading: page.getByRole('heading', { level: 1, name: trainName, exact: true }),
-      // 学習・評価の段階の頭は, 選んだ問題のプロジェクトの画面へ移す
+      // 学習・評価の段階の頭は選んだ問題のプロジェクトの画面へ移す
       own: null,
       other: (p, id) => p.getByText(id, { exact: true }),
     },
@@ -818,7 +818,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await page.goto(sourceUrl)
   await expectRecipeOpened(page)
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  // 書き出し直すときの上書きの確認は, ブラウザの確認でなく画面のダイアログで聞く
+  // 書き出し直すときの上書きの確認はブラウザの確認でなく画面のダイアログで聞く
   const overwriteDataset = async () => {
     await pressExport(page)
     await page

@@ -20,7 +20,7 @@ const rowsOf = (path: string) => readFileSync(path, 'utf8').trim().split(/\r?\n/
 // 推論まで終えた問題のモデルを, 学習に使っていない行で測り, 書いた線に届いたかで答えを確定して, 次の
 // 問いの問題が開くまでと, 次の問題で列を足して作ったモデルを前のモデルと同じ行で比べ, 前のモデルを引き
 // 継いで 3 つ目の問いへ進むまでの通し. 小さな表 (テスト用の問題の設定「解約の引き止め」) を推論まで進め
-// る所は, journey-states.spec.ts と同じ手順を使う
+// る所は journey-states.spec.ts と同じ手順を使う
 test('書いた線に届いたかで答えを確定し, 次の問いのモデルを前のモデルと同じ行で比べる', async ({
   page,
 }) => {
@@ -72,7 +72,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await expect(verdict.getByRole('radio', { name: '条件付き' })).toBeChecked()
   await expect(verdict.getByRole('radio', { name: '使ってよい', exact: true })).toBeDisabled()
   await expect(page.getByRole('textbox', { name: /^限界 \d+$/ }).last()).toHaveValue(
-    '使ってよい線は、測った結果を見てから決めました。',
+    '使ってよい線は測った結果を見てから決めました。',
   )
 
   const answer = page.getByRole('textbox', { name: '分かったこと' })
@@ -208,7 +208,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await expect(card).not.toContainText('学習の設定が、前のモデルと違います')
   for (const model of ['新しいモデル', '前のモデル'])
     await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
-  // 前のモデルの値は, 1 つ目の問いに答えたときの値と同じ
+  // 前のモデルの値は 1 つ目の問いに答えたときの値と同じ
   await expect(card.getByRole('row', { name: new RegExp(`^前のモデル ${value}`) })).toHaveCount(1)
   await page.getByRole('radio', { name: 'どうなっているか' }).first().check()
   await expect(answer).toHaveValue(await headline.innerText())
@@ -216,7 +216,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   // 次の問いには, 前のモデルを引き継ぐ. 前のモデルを作った 1 つ目の問題から, 次の問題を作る
   const carried = page.getByRole('region', { name: '次の問いに引き継ぐモデル' })
   await carried.getByRole('radio', { name: '前のモデル' }).check()
-  await expect(carried).toContainText(`前のモデルは、問題「${name}」で作ったモデルです。`)
+  await expect(carried).toContainText(`前のモデルは問題「${name}」で作ったモデルです。`)
   const last = `契約の長さで分けると得になるか ${opened}`
   await page.getByRole('textbox', { name: '次の問い' }).fill(last)
   await page.getByRole('button', { name: '確定して次の問いへ進む' }).click()
@@ -233,7 +233,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   expect(readFileSync(`${given}/${file}`, 'utf8')).not.toContain('calls_growth')
   expect(rowsOf(`${given}/${file}`).sort()).toEqual([...learned].sort())
 
-  // モデルの定義も, 選んだ前のモデルのものを引き継ぐ. 前と同じ種類の問題かは, 成功の基準を答えると決まる
+  // モデルの定義も, 選んだ前のモデルのものを引き継ぐ. 前と同じ種類の問題かは成功の基準を答えると決まる
   await answerSuccess(page, third)
   await declineRest(page, third)
   await page.goto(`/model?project=${third}`)

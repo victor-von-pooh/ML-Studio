@@ -110,7 +110,7 @@ describe('isWaiting', () => {
     return result
   }
 
-  it('始めた直後の後ろの段階は, 戻る段階が済んでいないので待つ扱い', () => {
+  it('始めた直後の後ろの段階は戻る段階が済んでいないので待つ扱い', () => {
     const progress = withBack(map(['none', 'blocked', 'blocked', 'blocked', 'blocked']), {
       data: 'problem',
       model: 'problem',

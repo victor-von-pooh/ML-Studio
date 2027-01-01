@@ -372,7 +372,7 @@ interface Shape {
   options: { header_row: number | null; columns: number[]; names: string[] }
   /** 読み方を渡さないと, 読めないか, 読み違えるか */
   needed: boolean
-  /** 列 (名前は, 前後の空白を除いてある) */
+  /** 列 (名前は前後の空白を除いてある) */
   columns: { position: number; header: string; values: string[] }[]
 }
 
@@ -396,8 +396,8 @@ function namesIn(reading: Reading | null): { columns: unknown[]; names: unknown[
 /**
  * 表の列を, 測るときに探す名前で読む
  *
- * そのまま読める表のファイルは, 書いてあるままの名前で探すので, 「, 」で区切った表の名前の前の空白も残す. 読み方を渡す
- * 表は, その読み方の名前になる. フォルダの表は, 読み方を渡せず, 読み込むときに名前の前後の空白が除かれる (値の空白は,
+ * そのまま読める表のファイルは書いてあるままの名前で探すので, 「, 」で区切った表の名前の前の空白も残す. 読み方を渡す
+ * 表はその読み方の名前になる. フォルダの表は読み方を渡せず, 読み込むときに名前の前後の空白が除かれる (値の空白は,
  * どれも残る)
  *
  * @param found - 表の中身
@@ -406,7 +406,7 @@ function namesIn(reading: Reading | null): { columns: unknown[]; names: unknown[
 function tableOf({ shape, inFolder }: Found, kept: Reading | null): ReadTable {
   const { rows, options, needed, columns } = shape
   const written = options.header_row === null ? undefined : rows[options.header_row]
-  // 名前とデータの列の数が違う表は, 勧める読み方では名前が隣の列にずれるか, 途中の行で読めなくなる
+  // 名前とデータの列の数が違う表は勧める読み方では名前が隣の列にずれるか, 途中の行で読めなくなる
   const fits = options.header_row === null || written?.length === columns.length
   const told = needed && !inFolder && fits
   const reading = inFolder ? null : (namesIn(kept) ?? (told ? options : null))
@@ -496,7 +496,7 @@ export const spacedName = (names: readonly string[], written: string): string | 
     : (names.find((name) => written.trim() !== '' && name.trim() === written.trim()) ?? null)
 
 /**
- * 当てたい答えの列を替えた後の, 欄の値. 種類か数か, 測り方の項目, 見つけたい種類は, 前の列のために決めたものなので,
+ * 当てたい答えの列を替えた後の, 欄の値. 種類か数か, 測り方の項目, 見つけたい種類は前の列のために決めたものなので,
  * 決め直してもらう
  */
 export const withTarget = (target: string): Partial<LayersForm> => ({
@@ -550,7 +550,7 @@ export function layersErrors(form: LayersForm, columns: Column[]): LayersErrors 
 
 /** 送る内容を組む (足りない欄は `layersErrors` が先に止める). 前に使ったデータの読み方があれば, そのまま使う */
 export function layersBody(form: LayersForm, { columns, options }: ReadTable): LayersBody {
-  // 列と種類の名前は, 前後の空白も名前のうちなので, 書いてあるまま送る
+  // 列と種類の名前は前後の空白も名前のうちなので, 書いてあるまま送る
   const orNull = (value: string) => (value.trim() === '' ? null : value)
   const { name, better, picks } = metricOf(form, columns)!
   return {
@@ -660,7 +660,7 @@ export function countedText({ count, unit, left_out }: LayersResult): string {
   const texts = left.flatMap(([number, why]) =>
     number > 0 ? [`${why} ${countText(number, unit)}`] : [],
   )
-  const rest = texts.length === 0 ? '' : `${texts.join('と、')}は、除きました。`
+  const rest = texts.length === 0 ? '' : `${texts.join('と、')}は除きました。`
   return `${countText(count, unit)}で測りました。${rest}`
 }
 
@@ -733,7 +733,7 @@ export const concludedTables = (question: Question, id: string): MeasuredTable[]
     .map((item) => tablesFrom(tablesOf(item.evidence).filter(isMeasured), id))
     .filter((tables) => tables.length > 0)
 
-/** 前に確定した答えの表と同じか (ML-Studio は, 確定した表を確かめ直さない) */
+/** 前に確定した答えの表と同じか (ML-Studio は確定した表を確かめ直さない) */
 export const isConcluded = (question: Question, id: string, mine: MeasuredTable[]): boolean =>
   concludedTables(question, id).some((tables) => sameValue(tables, mine))
 

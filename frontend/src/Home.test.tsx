@@ -120,7 +120,7 @@ describe('ホームの始め方', () => {
     expect(repository).toHaveAttribute('href', '/problem')
     expect(repository).not.toHaveClass(FILLED)
 
-    // 3 枚目は, 何を予測するかが決まっていない人の入口
+    // 3 枚目は何を予測するかが決まっていない人の入口
     const start = cards[2]!
     expect(
       within(start).getByRole('heading', { level: 2, name: '今どうなっているかを確かめる' }),
@@ -131,7 +131,7 @@ describe('ホームの始め方', () => {
     fireEvent.click(ask)
     expect(actions.onOpenStart).toHaveBeenCalledOnce()
     expect(document.querySelectorAll(`.${FILLED}`)).toHaveLength(1)
-    // 初めて使う人は, 専門の語を知らなくても選べる
+    // 初めて使う人は専門の語を知らなくても選べる
     expect(document.body).not.toHaveTextContent('テーマ')
   })
 

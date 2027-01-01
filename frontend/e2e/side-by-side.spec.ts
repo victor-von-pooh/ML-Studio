@@ -67,7 +67,7 @@ test('2 つのモデルが作った画像を見比べ, 途中で離れても続�
   const second = await askNext(page, first.id)
   const made = await makeModel(page, second, '新しい版', 1)
 
-  // 見比べる前は, 答えを確定できない
+  // 見比べる前は答えを確定できない
   await page.goto(`/themes/next?project=${second}`)
   const card = page.getByRole('region', { name: '前のモデルとの見比べ' })
   await expect(card).toContainText('2 つのモデルが作ったものを見比べると、答えを決められます。')

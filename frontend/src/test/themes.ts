@@ -73,7 +73,7 @@ export const takenOf = (changed: Partial<Evaluation> = {}): Evaluation =>
     ...changed,
   })
 
-/** 評価に使う行に, 後から集めた 40 行を足した, 新しい評価 (`mark` は, 足した後の行を見分ける文字) */
+/** 評価に使う行に, 後から集めた 40 行を足した, 新しい評価 (`mark` は足した後の行を見分ける文字) */
 export const grownOf = (
   before: Evaluation = takenOf(),
   mark = 'd',
@@ -130,7 +130,7 @@ export const grownOf = (
   }
 }
 
-/** 使う人が書いた数の表 (幅と件数は, 1 行目だけに書いてある) */
+/** 使う人が書いた数の表 (幅と件数は 1 行目だけに書いてある) */
 export const tableOf = (changed: Partial<Numbers> = {}): Numbers => ({
   what: '8 月の売り切れの回数',
   how: '販売の記録から、在庫が 0 になった日を数えた',
@@ -443,7 +443,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
         note: '今のやり方をデータで書いていません。',
       },
     ],
-    guards: ['守る線「時間」は、測っていません。'],
+    guards: ['守る線「時間」は測っていません。'],
     notes: ['評価に使う行が少ないので、幅が広めです。'],
     width: '幅は 90% 信頼区間です。',
   },
