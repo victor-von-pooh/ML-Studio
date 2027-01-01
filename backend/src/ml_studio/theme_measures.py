@@ -18,7 +18,7 @@ careful_reply)
 ないためだけ
 
 確定した答えに残るものはいつも今測ったものにする. 答えを確定する所と「この
-ままでよい」はどれも Measures.look と check_answer を通す
+ままでよい」は, どれも Measures.look と check_answer を通す
 """
 
 import asyncio
