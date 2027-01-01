@@ -1519,9 +1519,7 @@ def test_grown_folder(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:
     studio.sort(FIRST, "足して学習", seen)
     found = studio.measure(FIRST, line=0.7)
     assert len(asked) == 1 and "good" not in found["verdicts"]
-    (reason,) = [
-        item for item in found["draft"]["limits"] if "1 件は、" in item
-    ]
+    (reason,) = [item for item in found["draft"]["limits"] if "1 件は" in item]
     assert "評価用に取り分ける前のデータにありません" in reason
     assert "評価用に取り分ける前と同じフォルダに戻して学習し直す" in reason
 

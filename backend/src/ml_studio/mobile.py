@@ -222,7 +222,7 @@ class StopConflict(Exception):
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
 
 
-# 早期終了で見ていた指標の名前は, この字数までにする. 超えたら切って「…」を
+# 早期終了で見ていた指標の名前はこの字数までにする. 超えたら切って「…」を
 # 付ける
 MAX_MONITOR_CHARS = 100
 
@@ -231,7 +231,7 @@ MAX_MONITOR_CHARS = 100
 MAX_HEADLINE_CHARS = 200
 
 # 理由の箇条の数の上限. 数は推論の段階が断りの箇条を残して決めるので,
-# ふだんは切らない. 12 は, 推論の段階が想定より多く返したときに本文が
+# ふだんは切らない. 12 は推論の段階が想定より多く返したときに本文が
 # 大きくならないための備え
 MAX_POINTS = 12
 
@@ -1072,7 +1072,7 @@ def keeps_last_epoch(run: Any) -> bool:
     """
     最良のエポックを選ばず, 最後のエポックのモデルを残す実験かを返す関数
 
-    学習・評価の段階は, 最良のエポックを選ばない設定 (select_best: false) の
+    学習・評価の段階は最良のエポックを選ばない設定 (select_best: false) の
     実験の best を null で返す. 選ぶ設定なら, 検証を 1 度でもすれば値が入る
 
     Parameters

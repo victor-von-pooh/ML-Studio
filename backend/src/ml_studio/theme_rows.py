@@ -196,8 +196,8 @@ class Unmatched(Exception):
 
 
 # 次の問いの問題に渡すデータ (None なら前の問題のデータのまま) と, 問いに残す
-# 記録. separated は, 前の問いで列を足したデータから評価に使う行を除いて渡すとき
-# だけ残す. known は, 渡すデータを決めたときの, 評価に取り分けた行 (held_digests の
+# 記録. separated は前の問いで列を足したデータから評価に使う行を除いて渡すとき
+# だけ残す. known は渡すデータを決めたときの, 評価に取り分けた行 (held_digests の
 # 値). 問題を作っている間に別の行が取り分けられると, その行は除いていない
 class Handed(NamedTuple):
     data: Optional[EvaluationData]
@@ -322,7 +322,7 @@ def has_data(view: Mapping[str, Any]) -> bool:
     Returns
     ----------
     found: bool
-        ファイルかフォルダがあれば True. 取り分けられる種類のフォルダかは, 推論の
+        ファイルかフォルダがあれば True. 取り分けられる種類のフォルダかは推論の
         段階に頼むまで分からない
     """
     place = problem_file(view)
@@ -714,9 +714,9 @@ async def write_sides(
             )
         )
     except StageError as error:
-        # 400 の文は, データか推論パッケージの何が合わないかを人に伝える文.
+        # 400 の文はデータか推論パッケージの何が合わないかを人に伝える文.
         # ただし, 失敗したのにフォルダがあるときは, 書き出す場所が埋まってい
-        # たことを伝える文. これとほかの失敗は, 使う人に直せることが無いので
+        # たことを伝える文. これとほかの失敗は使う人に直せることが無いので
         # 決まった文にする
         why, detail = UNFINISHED, text(error.detail)
         if error.status == 404:
@@ -981,7 +981,7 @@ async def takes_data(
     """
     画像を塗り分ける問題が, 渡したデータの画像と領域で学習するかを確かめる関数
 
-    学習に使うフォルダは, 問題に入れたデータの場所と別に決まっている. 元のフォルダを
+    学習に使うフォルダは問題に入れたデータの場所と別に決まっている. 元のフォルダを
     指したままだと, 評価に使う画像も学習に入ってしまう
 
     Parameters
@@ -1102,7 +1102,7 @@ def why_text(why: Why, unit: str) -> str:
     Returns
     ----------
     reason: str
-        理由の文. 推論の段階が返した理由は, そのまま
+        理由の文. 推論の段階が返した理由はそのまま
     """
     reason = worded(why.reason, unit) if why in OWN_WHYS else why.reason
 

@@ -1,7 +1,7 @@
 """
 テーマの記録の形と, 見直しの印の決め方のモジュール
 
-テーマは, 1 つの問題を超えて問いと結論をつなぐ記録. 目指すこと, 評価,
+テーマは 1 つの問題を超えて問いと結論をつなぐ記録. 目指すこと, 評価,
 問いと, 問いごとに確定した結論を持つ. 段階のアプリはテーマを知らず,
 ML-Studio だけが読み書きする
 
@@ -80,7 +80,7 @@ VERDICT_NAMES = {
     key: name for key, name in USABLE_NAMES.items() if key != "unknown"
 }
 
-# 根拠の種類 (measurement は, 前のモデルと同じ行で測った結果, numbers は, 段階の
+# 根拠の種類 (measurement は, 前のモデルと同じ行で測った結果, numbers は段階の
 # アプリの外で測って人が書いた数か, モデルの層ごとに測った数)
 EVIDENCE_NAMES = {
     "experiment": "実験",
@@ -90,7 +90,7 @@ EVIDENCE_NAMES = {
 }
 
 # 数の表の数がどこから来たか. 確かめていない数を, ML-Studio が測った数と取り違え
-# ないように書く. layers は, 推論の段階がモデルの層ごとに測った数
+# ないように書く. layers は推論の段階がモデルの層ごとに測った数
 NUMBER_ORIGINS = {"manual": "手で入れた数", "layers": "層ごとに測った数"}
 
 # 数の表のある答えの限界に, 必ず残す文 (theme_outside). 確かめていないこと (測った表
@@ -98,10 +98,10 @@ NUMBER_ORIGINS = {"manual": "手で入れた数", "layers": "層ごとに測っ�
 # ていない行があることの順. 確定する前に画面にも出せるように, 名前の表と一緒に返す
 NUMBER_LIMITS = {
     "origin": (
-        "数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。"
+        "数の表の数は使う人が手で入れたものです。ML-Studio では確かめていません。"
     ),
     "mixed": (
-        f"「{NUMBER_ORIGINS['manual']}」と書いてある表の数は、使う人が手で入れた"
+        f"「{NUMBER_ORIGINS['manual']}」と書いてある表の数は使う人が手で入れた"
         "ものです。ML-Studio では確かめていません。"
     ),
     "range": (
@@ -114,7 +114,7 @@ NUMBER_LIMITS = {
     ),
 }
 
-# 前の問いと別のものを測ると決めた問いの, evaluation_choice の値. 何で測るかは, 答え
+# 前の問いと別のものを測ると決めた問いの, evaluation_choice の値. 何で測るかは答え
 # を確定するときに決める
 NEW_EVALUATION = "new"
 
@@ -354,7 +354,7 @@ class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-# 今あるものを直す, 消す, 確定するときに一緒に送る項目. revision は, 人が見て
+# 今あるものを直す, 消す, 確定するときに一緒に送る項目. revision は人が見て
 # いたテーマのバージョン. ほかの画面で先に直されていたら断り, 見ていない直しを
 # 元に戻したり, 見ていない中身を認めたりしないようにする
 class Seen(Record):
@@ -512,15 +512,15 @@ class EvaluationEdit(EvaluationInput, Seen):
 
 
 # 前のモデルが学習に使っていない行を, 評価に取り分けた記録. 取り分けた後の
-# 評価のデータは, 評価に使う行の表になる. problem は引き継ぐ元の問題,
+# 評価のデータは評価に使う行の表になる. problem は引き継ぐ元の問題,
 # original は取り分ける前のデータ, rest は次の問題に渡す残りの行の表,
-# excluded_rows は, 前のモデルが重複として落とすので, 評価にも残りにも入れな
-# かった行の数. added_rows は, evaluation_rows のうち, 後から集めて足した行 (取り分け
+# excluded_rows は前のモデルが重複として落とすので, 評価にも残りにも入れな
+# かった行の数. added_rows は evaluation_rows のうち, 後から集めて足した行 (取り分け
 # る前のデータに無い行) の数で, 評価の行の終わりに並ぶ. evaluation_rows から
 # added_rows を引き, ほかの 2 つの行の数を足すと, 取り分ける前の行の数になる.
 # 次の問題を作るときに, 元の問題のデータがどちらなのかを中身で見分けるためと,
 # 取り分け直した行が前と同じかを確かめるために, ファイルの sha256 も持つ
-# (evaluation_digest は, 評価に使う行の表のもの). bundle は, 取り分けたモデルの推論パッケ
+# (evaluation_digest は, 評価に使う行の表のもの). bundle は取り分けたモデルの推論パッケ
 # ージ. 取り分けるときに, 学習に使ったものが全て元のデータにあると確かめているので, この
 # モデルは後から確かめ直さなくてよい. 記録するようになる前に取り分けたものでは None
 class SetAside(Record):
@@ -585,19 +585,19 @@ class CheckedModel(Record):
 # 答えが「まだ言い切れない」だったときに, 後から集めた行を評価に足した記録. 元の評価は
 # 書き換えず, 足した後のものを新しい評価にするので, 2 つをつなぐのはこの記録だけになる.
 # evaluation は元の評価の識別子, evaluation_data と evaluation_digest はその評価に使う行
-# の場所と中身の値 (元の評価は, 使う問いが無くなれば消せるので, 場所もここに残す),
+# の場所と中身の値 (元の評価は使う問いが無くなれば消せるので, 場所もここに残す),
 # base_digest は実際に行を足した表の中身の値 (問題のデータに列を足した問いでは, 元の評価
-# の行に列の値を入れた表). problem は, どの問題の答えを言い切るために足したか. maker は,
+# の行に列の値を入れた表). problem はどの問題の答えを言い切るために足したか. maker は,
 # 前の問いで選んだモデルをそのまま測っていたときの, そのモデルを作った問題 (ほかは None で,
 # 測ったモデルは problem で作ったもの). source は足したデータ, data は足した後の評価のデ
 # ータ, before_rows は元の評価から引き継いだ行の数, lost は列の値を入れられずに引き継が
 # なかった行の, 理由ごとの数 (問いの separated の left_out), lost_added_rows はそのうち
 # 前に足した行の数, given_rows は足したデータの行の数, added_rows はそのうち足した行の数,
 # left_out は足さなかった理由ごとの行の数 (理由の名前は推論の段階のもの. 1 行も無い理由は
-# 入れない). key_columns は, 同じ人や物を表す列の
-# 名前. models は, 足す行を学習に使っていないと確かめたモデル (確かめられない候補は入らな
-# い). unchecked は, 確かめられないので外した候補の, 画面での名前 (行の知らせではないの
-# で, 答えの限界には残さない). 足した行は, data の表の終わりに並ぶ.
+# 入れない). key_columns は同じ人や物を表す列の
+# 名前. models は足す行を学習に使っていないと確かめたモデル (確かめられない候補は入らな
+# い). unchecked は確かめられないので外した候補の, 画面での名前 (行の知らせではないの
+# で, 答えの限界には残さない). 足した行は data の表の終わりに並ぶ.
 # unused_columns は今の評価に無いので使わなかった列, notes は推論の段階が足した結果に添
 # えた知らせの文 (この評価で測った答えの限界に残す)
 class Added(Record):
@@ -644,7 +644,7 @@ class Added(Record):
 
 
 # 評価の行を取り直したか, データを替えたか, 問いの評価を選び直したので外れた, 行を足した
-# 記録. missing は, 外れた行のうち, 今の評価の行にも, その行を取り分けた問題のデータにも
+# 記録. missing は外れた行のうち, 今の評価の行にも, その行を取り分けた問題のデータにも
 # 無いものの数 (評価の行が替わるたびに count_missing で数え直す). 人がデータを丸ごと替え
 # たか, 評価を選び直したときは, 前の行の話は当てはまらないので None にして, 回数だけを数
 # える
@@ -654,10 +654,10 @@ class Dropped(Record):
 
 
 # 評価. set_aside は人が書かず, 次の問いの問題を作るときに ML-Studio が書く.
-# simulated_at は, 方策を動かす環境がシミュレータだけで動き, 実機につながらない
-# ことを人が確かめた時刻 (確かめるまで, 方策は動かさない). added は, 後から集めた行を足
+# simulated_at は方策を動かす環境がシミュレータだけで動き, 実機につながらない
+# ことを人が確かめた時刻 (確かめるまで, 方策は動かさない). added は後から集めた行を足
 # した記録で, 初めに取り分けた評価から今の評価までの全ての回を, 足した順に並べる.
-# dropped は, added から外れたか, 問いがそれまで使っていた評価にだけある記録. 行が替わっ
+# dropped は added から外れたか, 問いがそれまで使っていた評価にだけある記録. 行が替わっ
 # ても, 結果を見てから足して測り直した回数は減らないので残す (回数は looks_of の値)
 class Evaluation(EvaluationBase):
     id: str
@@ -727,7 +727,7 @@ class LayerModel(Record):
 
 
 # 答えに選んだ層. name は数の表の行の名前. node (部品の名前. 公開のモデルでは None) と
-# layer (部品の中の層の番号. 部品の出口では None) は, 次の問いで, その層から始まるモデ
+# layer (部品の中の層の番号. 部品の出口では None) は次の問いで, その層から始まるモデ
 # ルを組むのに使う
 class LayerPick(Record):
     name: Text
@@ -753,7 +753,7 @@ class LayerSource(Record):
 
 # 数の表. what は何の数か, how はどうやって測ったか, counted は件数を何で数えたか
 # (人, 事例など), measured_on は測った日, source は ML-Studio が測った表の元 (人が書い
-# た表には無い). 行の数や幅の向きの決まりは, 保存する側で確かめる (theme_outside)
+# た表には無い). 行の数や幅の向きの決まりは保存する側で確かめる (theme_outside)
 class Numbers(Record):
     what: Text
     how: Text
@@ -793,7 +793,7 @@ class Numbers(Record):
 
 
 # 根拠. problem は実験か推論の結果の元の問題で, 問題が消えたことを結論の横に
-# 出すために持つ. id は, 実験なら学習のジョブ, 推論の結果ならその結果の
+# 出すために持つ. id は実験なら学習のジョブ, 推論の結果ならその結果の
 # 識別子. text は見た数などの説明で, 問題が消えた後も読めるように書く. 数の表は
 # どの問題のものでもないので, id と problem の代わりに numbers を持つ
 class Evidence(Record):
@@ -837,9 +837,7 @@ class Evidence(Record):
                     f"「{name}」の根拠には、識別子と問題を入れてください。"
                 )
             if self.numbers is not None:
-                raise ValueError(
-                    f"数は、「{table}」の根拠にだけ入れられます。"
-                )
+                raise ValueError(f"数は「{table}」の根拠にだけ入れられます。")
 
         return self
 
@@ -894,7 +892,7 @@ class Carried(Record):
     result: Identifier
 
 
-# 結論を確定したときの問いの中身. problem は, 後で別の問題を付けても, どの
+# 結論を確定したときの問いの中身. problem は後で別の問題を付けても, どの
 # 問題から出た結論かをたどれるように残す
 class BasisQuestion(Record):
     text: Text
@@ -906,7 +904,7 @@ class BasisQuestion(Record):
 
 # 結論を確定したとき (か「このままでよい」を選んだとき) の, 問いと評価の中身と,
 # 前提にした結論. 後で直されたときに, ここと比べて見直しの印を決める. 評価の無い
-# 問いでは evaluation を持たない. compared は, 比べる相手にした前のモデルの問いと, その
+# 問いでは evaluation を持たない. compared は比べる相手にした前のモデルの問いと, その
 # 結論. 直接の前提なら premises にあるので書かない (無いのは, 直接の前提か, 比べる相手
 # が無いか, 記録するようになる前の結論)
 class Basis(Record):
@@ -925,9 +923,9 @@ class Borrowed(Record):
     result: Identifier
 
 
-# 確定した結論. version は問いの中の 1 からの番号. carried が無い結論は, 新しい
+# 確定した結論. version は問いの中の 1 からの番号. carried が無い結論は新しい
 # モデルを引き継ぐ (前のモデルが無い問いと, 選べるようになる前に確定した結論).
-# borrowed は, 前の問いで選んだモデルで答えたときだけ持つ. candidates は, この問いの問題
+# borrowed は前の問いで選んだモデルで答えたときだけ持つ. candidates はこの問いの問題
 # で作って, 確定するまでに推論まで済んだモデルの, 推論パッケージの識別子 (前の問いのモデ
 # ルを借りていれば空. 記録するようになる前の結論では None). 次の問いが選んだモデルをその
 # まま使うときに, 比べた数を数える元にする. 数で残すと, 結果を消して確定し直したときや,
@@ -941,7 +939,7 @@ class Conclusion(ConclusionBase):
     confirmed_at: AwareDatetime
 
 
-# 「このままでよい」を選んだことと, そのときの中身. unmeasured は, 測って答えた
+# 「このままでよい」を選んだことと, そのときの中身. unmeasured は測って答えた
 # のに, 測り直さずに認めたときの訳
 class Kept(Record):
     basis: Basis
@@ -949,8 +947,8 @@ class Kept(Record):
     unmeasured: OptionalText = None
 
 
-# 問いのうち, 人が書く項目. 前提は, 人が見ていた結論の番号まで持つ (その後に
-# 答えが変わったことに気付けるようにするため). 評価は, モデルや方策を測る問いだけが
+# 問いのうち, 人が書く項目. 前提は人が見ていた結論の番号まで持つ (その後に
+# 答えが変わったことに気付けるようにするため). 評価はモデルや方策を測る問いだけが
 # 持つ. 段階のアプリの外で測った数で答える問いには無い
 class QuestionBase(Record):
     text: Text
@@ -993,7 +991,7 @@ def check_question_kind(
         raise ValueError(f"「{name}」の問いには、比べるものを入れてください。")
     if kind != "choose" and margin is not None:
         raise ValueError(
-            f"気にしない差の範囲は、「{name}」の問いにだけ入れられます。"
+            f"気にしない差の範囲は「{name}」の問いにだけ入れられます。"
         )
 
 
@@ -1038,12 +1036,12 @@ class QuestionEdit(QuestionInput, Seen):
 # できることが無ければ None) を持つ. 同じ評価を使う問いでも, 渡したデータは
 # 問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
 # た行の表の sha256. 後から別の行を取り分け直すと, 渡したデータに今の評価に使う
-# 行が入っていることがあるので, 今の評価と見比べるために持つ. dropped_rows は, テー
+# 行が入っていることがあるので, 今の評価と見比べるために持つ. dropped_rows はテー
 # マのほかの評価に使う行として一緒に除いた行の数 (同じ中身の行は全て除く. この問いの
-# 評価の残りの行を渡せないときは, この問いの評価に使う行も数える), left は, それを除け
-# なかった理由. この 2 つは, この問いの評価で比べられるかには関わらない. ただし, 入れ直し
+# 評価の残りの行を渡せないときは, この問いの評価に使う行も数える), left はそれを除け
+# なかった理由. この 2 つはこの問いの評価で比べられるかには関わらない. ただし, 入れ直し
 # たデータにこの問いの評価に使う行が残ったら, 行の数と evaluation_digest は None に戻し,
-# left に, 残っていることと理由も書く. rest_digest は, 渡したデータの data_digest の値.
+# left に, 残っていることと理由も書く. rest_digest は渡したデータの data_digest の値.
 # 後でデータを入れ直したかを見分けるのに使う (確かめずに渡したときと, この問いの評価に使
 # う行が残ったときと, 前の版の記録では None)
 class Passed(Record):
@@ -1077,13 +1075,13 @@ class Passed(Record):
 
 
 # 問題のデータに列を足すなどして, 評価に使う行がまた入っていたときに, 除き直し
-# た記録. evaluation は, 評価に使う行に足した列の値を入れた表, rest は問題の
-# データにした残りの行の表. left_out は, 評価に使う行のうち表に入れられなかった
+# た記録. evaluation は評価に使う行に足した列の値を入れた表, rest は問題の
+# データにした残りの行の表. left_out は評価に使う行のうち表に入れられなかった
 # 行の理由ごとの数, columns は足した列の名前. 取り分け直した行や, 後で替えたデー
 # タのものを使わないように, 元にした評価の行の sha256 (set_aside_digest. SetAside
-# の evaluation_digest) と, 2 つの表の sha256 も持つ. numbers は, 値の変わった行も除
+# の evaluation_digest) と, 2 つの表の sha256 も持つ. numbers は値の変わった行も除
 # けるように, 評価に使う行と同じ人 (か物) の行を見分けた番号の列の名前 (見分けられな
-# かったか, 見分けなくてよければ空). added_rows は, evaluation の表の行のうち, 後から集め
+# かったか, 見分けなくてよければ空). added_rows は evaluation の表の行のうち, 後から集め
 # て足した行の数で, 表の終わりに並ぶ
 class Separated(Record):
     set_aside_digest: Digest
@@ -1147,29 +1145,29 @@ class Begun(LayerStart):
         Returns
         ----------
         blank: bool
-            引き継いでいなければ True. 層を測ったデータは, 引き継がない問題にだけ入れる
+            引き継いでいなければ True. 層を測ったデータは引き継がない問題にだけ入れる
         """
         blank = self.placed or self.left is not None
 
         return blank
 
 
-# 問い. episodes は, 方策を動かして比べてもどちらが良いか決まらなかったときに, 1 度
+# 問い. episodes は方策を動かして比べてもどちらが良いか決まらなかったときに, 1 度
 # だけ増やした回数. 評価の回数を替えると前の答えに見直しの印が付くので, 問いに書く.
-# reused は, 新しい方策を学習した環境が違っても前と同じ環境で比べると選んだときの, その
+# reused は新しい方策を学習した環境が違っても前と同じ環境で比べると選んだときの, その
 # 新しい環境の中身の印 (学習し直して環境が変われば, もう一度選んでもらう). uncarried
-# は, 問題を作ったときに, 前の問題で選んだモデルの定義を引き継げなかったか (雛形から
+# は問題を作ったときに, 前の問題で選んだモデルの定義を引き継げなかったか (雛形から
 # 始まることを問題のページで伝える). uncarried_settings は, 段階が答えずに, そのモデル
 # の学習の設定を渡せなかったか (渡した後に段階が引き継がなかった理由は, 学習を始める
-# 画面が伝えるので入れない). inherited が無いのは, 問題をまだ作っていないか, 記録する
+# 画面が伝えるので入れない). inherited が無いのは問題をまだ作っていないか, 記録する
 # ようになる前に作ったか, 引き継ぐモデルが無かった問い. evaluation_choice は, 評価がま
 # だ決まっていない間だけ持つ (None なら前の問いと同じ). 評価が決まれば evaluation だけ
-# を見ればよいように, None に戻す. held_digests は, 問題にテーマのデータを渡したときに,
+# を見ればよいように, None に戻す. held_digests は問題にテーマのデータを渡したときに,
 # テーマの評価に取り分けてあった行の中身の値 (関数の held_digests の値). その行を除いて
 # 渡しているので, 後で行を取り直すと, 新しい行がこの問題の学習に入っていることになる.
 # 問題のデータから行を除き直したときは, そのとき見た評価の分を足す. テーマのデータを渡し
-# ていないか, 記録するようになる前に作った問題では None. begun は, 選んだ層から始めた
-# 問題だけが持つ. borrows は, この問いの問題に推論の結果が無い間, 前の問いで選んだモデル
+# ていないか, 記録するようになる前に作った問題では None. begun は選んだ層から始めた
+# 問題だけが持つ. borrows はこの問いの問題に推論の結果が無い間, 前の問いで選んだモデル
 # を作り直さずに測って答えると選んだか
 class Question(QuestionBase):
     id: str
@@ -1233,7 +1231,7 @@ class ThemeInput(Record):
     scope: OptionalText = None
 
 
-# 答えを確定する問いか, 次の問いとして送る項目. 評価と前提は, 送る人でなく
+# 答えを確定する問いか, 次の問いとして送る項目. 評価と前提は送る人でなく
 # 保存する側が決める (評価は evaluation_choice で選んだものか, 選ばなければこの問い
 # のものにし, 前提は確定した答えにする)
 class QuestionDraft(Record):
@@ -1293,7 +1291,7 @@ class QuestionAnswer(Seen):
 # 同じ行で測った結果で, 無ければ送らない (書いている間に新しい結果が出たことに
 # 気付けるようにするため). previous は人が見ていた前のモデルの推論の結果で,
 # 引き継ぐモデルを選んだときと, 前に確定した答えで選んだ前のモデルから次の問いを
-# 始めるときに送る. borrows は, 次の問いで, この問いで選んだモデルを作り直さずに使うか
+# 始めるときに送る. borrows は次の問いで, この問いで選んだモデルを作り直さずに使うか
 # (使えない問いなら, 送っても使わない)
 class AnswerInput(Record):
     revision: Optional[str] = None
@@ -1311,9 +1309,9 @@ class AnswerInput(Record):
 
 
 # 評価用の行で測るときに送る項目. kind, line, margin は書きかけの問いのもの.
-# evaluation は, 問いがまだ評価を持たないときだけ送る, 書きかけの評価 (答え
-# を確定するときと同じもの). reuse は, 測った結果を出している画面で線や問い方だけ
-# を直したときに真にして, 測り直さずに答えだけを求め直す. chosen は, 並べたモデルから
+# evaluation は問いがまだ評価を持たないときだけ送る, 書きかけの評価 (答え
+# を確定するときと同じもの). reuse は測った結果を出している画面で線や問い方だけ
+# を直したときに真にして, 測り直さずに答えだけを求め直す. chosen は並べたモデルから
 # 人が選んだものの, 推論の結果の識別子 (選んでいなければ None)
 class MeasureInput(Record):
     kind: Kind
@@ -1333,7 +1331,7 @@ class NeededInput(MeasureInput):
 # 評価に行を足すときに送る項目. data は足すデータの場所と読み込みの設定, key_columns は
 # 同じ人や物を表す列の名前. kind から chosen までは, 測るときに送った項目 (MeasureInput)
 # と同じ. measurement は見ていた測った結果の番号, revision は見ていたテーマのバージョン
-# (まだテーマに付いていない問題では None). left_digest は, 評価から外れた行を足し直すと
+# (まだテーマに付いていない問題では None). left_digest は評価から外れた行を足し直すと
 # きの, 前に足したデータの中身の値 (items_view の left の digest. 新しいデータでは None)
 class ItemsInput(Record):
     # 列の名前の端の空白を落とすと, データの列と合わなくなる
@@ -1351,8 +1349,8 @@ class ItemsInput(Record):
     left_digest: Optional[Digest] = None
 
 
-# 方策を動かし始めるときに送る項目. simulator は, 環境が実機につながらないことを人が
-# 確かめたか (同じ環境では 1 度だけ聞く), more は, 決まらなかったので回数を増やすか
+# 方策を動かし始めるときに送る項目. simulator は環境が実機につながらないことを人が
+# 確かめたか (同じ環境では 1 度だけ聞く), more は決まらなかったので回数を増やすか
 class TrialInput(Record):
     simulator: bool = False
     more: bool = False
@@ -1364,7 +1362,7 @@ class TrialInput(Record):
 
 # 層ごとに測ってもらうモデル. 公開のモデルなら name (Hugging Face の名前か, 保存した場
 # 所) と revision (版), 推論パッケージなら bundle (識別子). どちらか 1 つかと, 今ある
-# かは, 測る推論の段階が確かめる
+# かは測る推論の段階が確かめる
 class AskedModel(Record):
     name: OptionalText = None
     revision: OptionalText = None
@@ -1375,7 +1373,7 @@ class AskedModel(Record):
 # target は層から読み取る答えの列, positive は当てたいクラス (クラスを 1 つ選ぶ項目だ
 # け), id_column は件を見分ける列, group_column は組に分けるときに離さないまとまりの
 # 列, untrained は比べる相手として重みが乱数の同じモデルも測るか, limit は測る件数の
-# 上限. 書かない項目は, 推論の段階が決める. データの列とクラスの名前は空白で始まること
+# 上限. 書かない項目は推論の段階が決める. データの列とクラスの名前は空白で始まること
 # があり, 除くと見つからなくなるので, 前後の空白を除かない
 class LayersInput(Record):
     model_config = ConfigDict(str_strip_whitespace=False, allow_inf_nan=False)
@@ -1408,8 +1406,8 @@ class LayersFile(Record):
 # theme と evaluation は, 答えを確定したときに作るテーマと評価の識別子, bundle は
 # 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表, added と dropped は
 # Evaluation と同じもの (評価がまだテーマに無いので, 行を足しても識別子は替えない). back
-# は, 答えを確定した後に取り直した行を使わず, 元の取り分け方に戻って, テーマの評価の行で
-# 測っている間の dropped (戻っていなければ None). 行の表の無い記録は, 測り直した回数だけ
+# は答えを確定した後に取り直した行を使わず, 元の取り分け方に戻って, テーマの評価の行で
+# 測っている間の dropped (戻っていなければ None). 行の表の無い記録は測り直した回数だけ
 # を残すもの (theme_moves の looks_record)
 class FirstRows(Record):
     theme: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
@@ -1642,7 +1640,7 @@ def had_problem(question: Question) -> bool:
     had: bool
         今付いているか, 前に確定した答えに問題が残っていれば True. 問題を外した後も,
         その答えはモデルから出たものなので, 問題の無い問いとは分ける. 評価を持たない問い
-        の答えは, 根拠にほかの問題の結果を挙げていても, 測ったものではないので False
+        の答えは根拠にほかの問題の結果を挙げていても, 測ったものではないので False
     """
     if question.problem is not None:
         return True
@@ -1655,8 +1653,8 @@ def had_problem(question: Question) -> bool:
     return had
 
 
-# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは, 方策を動かして比べる
-# 評価の問いだけ. ほかの問いの実験は, 推論の結果が無いまま確定した答えの根拠なので,
+# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは方策を動かして比べる
+# 評価の問いだけ. ほかの問いの実験は推論の結果が無いまま確定した答えの根拠なので,
 # 比べる相手にしない
 MODEL_KINDS = ("result", "experiment")
 
@@ -1884,7 +1882,7 @@ def asked_evaluation(theme: Theme, question: Question) -> Optional[str]:
     """
     問いを測る評価を返す関数
 
-    問いの評価, 比べる相手, 問題の元, 渡すデータは, 全てこの値から決める
+    問いの評価, 比べる相手, 問題の元, 渡すデータは全てこの値から決める
 
     Parameters
     ----------
@@ -1916,7 +1914,7 @@ def copied_choice(theme: Theme, premises: list[Premise]) -> Optional[str]:
     「前の問いと同じ」を選んだ問いに, 前提の問いから写す選び方を返す関数
 
     「別のものを測る」と決めた後に, 問題を作らずに答えた問いを挟んでも, 決めたことを忘
-    れないようにするため. 評価が決まっていない問いは, さかのぼっても見つからない
+    れないようにするため. 評価が決まっていない問いはさかのぼっても見つからない
 
     Parameters
     ----------
@@ -2078,7 +2076,7 @@ def added_key(added: Added) -> tuple[str, datetime]:
     Returns
     ----------
     key: tuple[str, datetime]
-        足した後の行の中身の値と, 足した時刻. 評価の識別子は, 比べる方法を替えると書き
+        足した後の行の中身の値と, 足した時刻. 評価の識別子は比べる方法を替えると書き
         替わる (numbers_evaluation) ので使わない
     """
     key = (added.digest, added.added_at)
@@ -2094,7 +2092,7 @@ def dropped_records(
     前に足したのに, 今の行には入っていない, 行を足した全ての記録を集める関数
 
     測り直した回数を多くも少なくも数えないように, 同じ記録は 1 つにする. 中身が違うとき
-    は, 先に渡したものを使う. ただし, 行の話をしない記録 (missing が None) があれば, そ
+    は先に渡したものを使う. ただし, 行の話をしない記録 (missing が None) があれば, そ
     れを使う. 行の数はまだ数え直していないので, 評価の行が替わったときは count_missing
     を通す
 
@@ -2202,7 +2200,7 @@ def joined_rows(
     Returns
     ----------
     joined: FirstRows
-        dropped を joined_records の値にした rows. 測り直した回数は, どれよりも少なくな
+        dropped を joined_records の値にした rows. 測り直した回数はどれよりも少なくな
         らない
     """
     joined = rows.model_copy(update={"dropped": joined_records(rows, *others)})
@@ -2232,7 +2230,7 @@ def unused_records(
     if held is None or held.made == evaluation.set_aside:
         return evaluation.dropped
     if held.back is not None and held.evaluation == evaluation.id:
-        # 数え直した後で, 問いの評価を選び直したときの記録は, 評価にだけある
+        # 数え直した後で, 問いの評価を選び直したときの記録は評価にだけある
         counted = evaluation.model_copy(update={"dropped": held.back})
         return dropped_records(counted, evaluation)
     dropped = dropped_records(evaluation, held)
@@ -2244,7 +2242,7 @@ def first_split(evaluation: Evaluation) -> Optional[tuple[str, str]]:
     """
     後から行を足す前の, 初めに取り分けた評価を見分ける値を返す関数
 
-    元の評価は, 使う問いが無くなれば消せるので, テーマから探さずに記録から決める
+    元の評価は使う問いが無くなれば消せるので, テーマから探さずに記録から決める
 
     Parameters
     ----------
@@ -2484,7 +2482,7 @@ def carried_records(
     carried: list[Dropped]
         used の dropped に, used に入っていない, left と held の記録と, 元が同じ評価の,
         この問いのために足した所までの記録を加えたもの. 人が自分で選び直したので, 加えた
-        記録では行の話をせず, 回数だけを数える. left と held の記録は, fitting_records
+        記録では行の話をせず, 回数だけを数える. left と held の記録は fitting_records
         で選んだものだけを加える
     """
     pairs = origin_pairs(theme, used)
@@ -2531,7 +2529,7 @@ def loses_looks(
     ----------
     loses: bool
         この評価にある記録のうち, 元が同じ評価がほかに残っているのに, そのどれにも無いも
-        のがあれば True. 足した問題がもう無い記録は, 数えることが無いので見ない
+        のがあれば True. 足した問題がもう無い記録は数えることが無いので見ない
     """
     marks = origin_marks(evaluation)
     records = dropped_records(None, evaluation)
@@ -2674,7 +2672,7 @@ def is_same_evaluation(
     """
     問いを測る評価が, 渡した評価と同じものかを返す関数
 
-    評価の違うモデルどうしは, 値を比べられない. 同じかどうかは, どこでもこの関数で決
+    評価の違うモデルどうしは値を比べられない. 同じかどうかはどこでもこの関数で決
     める (所ごとに決めると, 比べる相手と, 画面に出すことが食い違う)
 
     Parameters
@@ -2760,7 +2758,7 @@ def can_borrow(theme: Theme, question: Question) -> bool:
     """
     前の問いで選んだモデルを, 作り直さずに使える問いかを返す関数
 
-    初めに扱うのは, 取り分けた行で測る評価だけ. 方策, 人の見比べ, 新しい期間で測る評価で
+    初めに扱うのは取り分けた行で測る評価だけ. 方策, 人の見比べ, 新しい期間で測る評価で
     は使わない
 
     Parameters
@@ -3169,7 +3167,7 @@ def use_set_aside(
     の印を付けない. 答えに残した評価の中身のうち, 替える前の評価と同じデータ
     を指すものと, 前にも全く同じ行を取り分けていたものを一緒に替える. 前と
     違う行になったなら, その答えは別の行で測ったものなので替えず, 印を残す.
-    ほかの項目はそのまま残すので, 測る項目などを替えて付いていた印は, その
+    ほかの項目はそのまま残すので, 測る項目などを替えて付いていた印はその
     項目を元に戻すまで消えない
 
     Parameters
@@ -3339,7 +3337,7 @@ def premise_marks(
 
     見るのは直接の前提だけにする. その先の問いにも同時に印を付けると,
     どこから見直せばよいかが分からなくなるため. ただし, その先の問いのモデルと比べ
-    て答えた問いは, その問いの答えも直接の元にしているので, source_marks で見る
+    て答えた問いはその問いの答えも直接の元にしているので, source_marks で見る
 
     Parameters
     ----------
@@ -3373,7 +3371,7 @@ def source_marks(
     """
     前に見た後に答えの変わった前提と, 比べる相手の問いに, 印を付ける関数
 
-    比べる相手の印は, 最後の答えがモデルから出た問いだけに付ける. モデルを作らずに
+    比べる相手の印は最後の答えがモデルから出た問いだけに付ける. モデルを作らずに
     答えた問いは何も比べていないので, 直接の前提の印だけで足りる
 
     Parameters
@@ -3449,7 +3447,7 @@ def picked_layers(conclusion: Optional[Conclusion]) -> list[LayerSource]:
     """
     答えで選んである公開のモデルの層を集める関数
 
-    推論パッケージの層は入れない. 途中の層から新しく組む雛形は, 公開のモデルを読む部
+    推論パッケージの層は入れない. 途中の層から新しく組む雛形は公開のモデルを読む部
     品を使うため
 
     Parameters
@@ -3569,13 +3567,13 @@ def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     """
     問いに付ける見直しの印を, 残した中身と今の中身を比べて決める関数
 
-    結論のある問いは, 最後の結論を確定したときと, その後に「このままでよい」を
+    結論のある問いは最後の結論を確定したときと, その後に「このままでよい」を
     選んだときの中身と比べる. 今の全体がどちらかと同じなら印を付けず, どちら
     とも違えば新しいほうから変わった項目に付ける. 項目ごとに別の時の中身と
     比べると, 誰も見ていない組み合わせに印が付かないため
 
-    結論の無い問いは, まだ何も測っていないので問いの線と評価は比べず, 前提の
-    結論を最後に見たときとだけ比べる. 問題を始めた層は, 結論があっても無くても,
+    結論の無い問いはまだ何も測っていないので問いの線と評価は比べず, 前提の
+    結論を最後に見たときとだけ比べる. 問題を始めた層は結論があっても無くても,
     その層を選んだ今の答えと比べる (begun_marks)
 
     Parameters
@@ -3589,7 +3587,7 @@ def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     ----------
     marks: list[dict[str, str]]
         変わったものごとの target (question, evaluation, premise, compared, begun
-        のどれか. compared は, 比べる相手にした, 直接の前提でない問い, begun は, 問
+        のどれか. compared は比べる相手にした, 直接の前提でない問い, begun は問
         題を始めた層を選んだ問い) と id (この問い, 評価, 前提か比べる相手か層を選ん
         だ問いの識別子). 見直す所が無ければ空
     """

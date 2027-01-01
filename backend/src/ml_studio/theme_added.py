@@ -65,7 +65,7 @@ LEFT_ADDED = (
     "さい。"
 )
 LEFT_LIMIT = (
-    "後から評価に足した {} 行（{}）は、この答えを決めるのに使っていません。"
+    "後から評価に足した {} 行（{}）はこの答えを決めるのに使っていません。"
 )
 
 # 文に並べる, 足したデータの名前の数の上限
@@ -80,7 +80,7 @@ class Ungrown(Exception):
 
 
 # 行を足す元の表かフォルダ. digest は中身の値, rows は行の数, lost と lost_added_rows
-# は, 今の評価の行のうちこの表に無い行の数で, Added の同じ名前の項目に入れるもの
+# は今の評価の行のうちこの表に無い行の数で, Added の同じ名前の項目に入れるもの
 class Base(NamedTuple):
     data: EvaluationData
     digest: str
@@ -159,7 +159,7 @@ def added_notes(added: Sequence[Added]) -> list[str]:
     """
     行を足したときに推論の段階が添えた, 知らせの文を集める関数
 
-    足した行の書き方の違いなどは, その行も入れて測った答えを読む人が知っておくことなの
+    足した行の書き方の違いなどはその行も入れて測った答えを読む人が知っておくことなの
     で, 答えの限界に残す
 
     Parameters
@@ -329,7 +329,7 @@ def check_added(evaluation: str, made: SetAside, added: Added) -> None:
     made: SetAside
         元の評価の行を取り分けた記録
     added: Added
-        行を足した記録. left_out は, 推論の段階の返事から, 数が 0 の理由を落としたもの
+        行を足した記録. left_out は推論の段階の返事から, 数が 0 の理由を落としたもの
 
     Returns
     ----------
@@ -355,7 +355,7 @@ def check_added(evaluation: str, made: SetAside, added: Added) -> None:
         raise Ungrown(WRONG_COUNT)
     if made.rest_digest not in checked_digests(added):
         raise Ungrown(UNCHECKED_REST)
-    # 前の問いで選んだモデルを測っていれば, 確かめるのは, そのモデルを作った問題のもの
+    # 前の問いで選んだモデルを測っていれば, 確かめるのはそのモデルを作った問題のもの
     maker = added.maker or added.problem
     if maker not in {item.problem for item in added.models}:
         raise Ungrown(UNCHECKED_MODEL)
@@ -454,7 +454,7 @@ def grow_first(
     rows: FirstRows
         先に取り分けた行 (書き換えない)
     added: Added
-        行を足した記録. 元の評価の識別子は, rows の evaluation
+        行を足した記録. 元の評価の識別子は rows の evaluation
     dropped: Sequence[Dropped]
         grow_evaluation と同じ
 
@@ -489,7 +489,7 @@ def grown_separated(
     """
     問題のデータから評価に使う行を除き直した記録を, 行を足した後の評価のものにする関数
 
-    除き直した記録は, 評価の行が替わると使われない. そのままにすると, 問題のデータに足
+    除き直した記録は評価の行が替わると使われない. そのままにすると, 問題のデータに足
     した列の値が評価の行に入らず, 前のモデルと比べられなくなる
 
     Parameters
@@ -505,7 +505,7 @@ def grown_separated(
     ----------
     separated: Optional[Separated]
         評価の行だけを, 足した後の表にした記録. 元の評価の行のものでないか, 除いた後の
-        データを足した行と照らしていなければ, 問いの記録のまま. 番号の列は, 足した行で
+        データを足した行と照らしていなければ, 問いの記録のまま. 番号の列は足した行で
         も同じ人の行を除いたと分かるもの (key_columns に入れた列) だけを残す
 
     Raises

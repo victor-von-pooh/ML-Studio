@@ -4,7 +4,7 @@
 
 行の中身だけで見分けると, 新しく足した行と, 評価に使う行の値が変わったものの区別が
 付かない. 番号の列があれば, 番号が前の問題のデータに無い行は新しい行, 評価に使う行と
-同じ番号の行は, 値が変わっていても評価に使う行と同じ人 (か物) の行だと分かる
+同じ番号の行は値が変わっていても評価に使う行と同じ人 (か物) の行だと分かる
 
 番号は当てにならないことがある. 行の番号は書き出し直すと振り直され, 別の人を指す.
 番号が同じ行どうしの中身が近いことと, 新しい番号の行が前の問題の行に近すぎないことを
@@ -79,7 +79,7 @@ DATE = re.compile(
     r"(?:[ t]?\d\d?:?\d\d.*)?"
 )
 
-# 番号の列によくある名前の終わり. 並び順がばらばらの整数は, 名前が合うときだけ番号と
+# 番号の列によくある名前の終わり. 並び順がばらばらの整数は名前が合うときだけ番号と
 # みなす (金額なども, たまたま全て違う値になる)
 NUMBER_NAME = re.compile(
     r"(?:id|番号|コード|ナンバー)$|(?:^|[^a-z])(?:no|code|key|number)\.?$"
@@ -175,7 +175,7 @@ def read_before(
     tables = [read_data(item, targets) for item in (used, made.rest)]
     count = len(tables[0].rows.frame)
     places = np.arange(sum(len(item.rows.frame) for item in tables))
-    # 足した行は, 評価に使う行の終わりに並んでいる
+    # 足した行は評価に使う行の終わりに並んでいる
     start = count - made.added_rows
     both = Before(
         join_tables(tables),
@@ -309,7 +309,7 @@ def join_tables(tables: Sequence[Read]) -> Read:
     """
     frames = [item.rows.frame for item in tables]
     texts = [item.rows.texts for item in tables]
-    # 書かれている文字は, 全ての表で分かるときだけ使う
+    # 書かれている文字は全ての表で分かるときだけ使う
     known = all(len(text.columns) for text in texts)
     rows = EvaluationRows(
         pd.concat(frames, ignore_index=True),
@@ -388,7 +388,7 @@ def find_numbers(
     前の問題の評価に使う側と残りの側で, 値が 1 つも重ならない番号の列を探す関数
 
     前の問題のデータに無い番号の列は, 同じ中身の行の番号を写して使う. 評価に使う行が
-    全て同じ中身で残っている表でだけ使える. 番号の列かどうかは, 前の問題のデータの行だ
+    全て同じ中身で残っている表でだけ使える. 番号の列かどうかは前の問題のデータの行だ
     けで決める. 後から足した行には, 評価に使う人の新しい行が入ることがあり, 番号が重な
     るため
 
@@ -466,8 +466,8 @@ def coded_rows(tables: Sequence[Read], names: Sequence[str]) -> np.ndarray:
     Returns
     ----------
     coded: np.ndarray
-        行ごと列ごとの数. 数の列は, 適当に選んだ 2 行の差の平均が 1 になる. ほかの
-        列は, 値が違えば 1 より離れる
+        行ごと列ごとの数. 数の列は適当に選んだ 2 行の差の平均が 1 になる. ほかの
+        列は値が違えば 1 より離れる
     """
     count = sum(len(item.rows.frame) for item in tables)
     coded = np.zeros((count, len(names)), dtype=np.float32)
@@ -757,7 +757,7 @@ def held_places(
     表の行のうち, 取り分けた評価に使う行と同じものを全て選ぶ関数
 
     同じ中身の行が何行もあれば, 評価に使う行がどれかは分からないので, 全て選ぶ. 評価に
-    使う行が学習に入るより, 学習に使う行が少し減るほうがよいため. 値の変わった行は, 番
+    使う行が学習に入るより, 学習に使う行が少し減るほうがよいため. 値の変わった行は番
     号の列で見分けられるときだけ選ぶ
 
     Parameters

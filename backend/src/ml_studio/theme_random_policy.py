@@ -48,7 +48,7 @@ UNTRIED_RANDOM = (
 )
 
 # でたらめに動く方策の幅が線をまたいだときに, 答えの限界に残す文
-UNSURE_RANDOM = f"{RANDOM_POLICY}でも線に届くかは、はっきりしていません。"
+UNSURE_RANDOM = f"{RANDOM_POLICY}でも線に届くかははっきりしていません。"
 
 
 def random_measured(reply: Mapping[str, Any]) -> Optional[dict[str, Any]]:
@@ -93,7 +93,7 @@ def random_doubts(reply: Mapping[str, Any]) -> list[str]:
         doubts.append(LOOSE_LINE)
     elif SIMPLE_NEAR in reasons:
         doubts.append(NEAR_LINE)
-    # 測る項目は, どれも大きいほうが良い
+    # 測る項目はどれも大きいほうが良い
     low, high = gap.get("low"), gap.get("high")
     if high is not None and high < 0:
         doubts.append(BEHIND_RANDOM)
@@ -107,7 +107,7 @@ def careful_record(record: Mapping[str, Any]) -> dict[str, Any]:
     """
     線に届いた方策の答えを, でたらめに動く方策との差で決め直す関数
 
-    学習・評価の段階は, でたらめに動く方策が線に届くかだけを見る. ここで, 方策がそれ
+    学習・評価の段階はでたらめに動く方策が線に届くかだけを見る. ここで, 方策がそれ
     よりはっきり良いかも見て, 理由を何と比べたかが分かる文に替える
 
     Parameters

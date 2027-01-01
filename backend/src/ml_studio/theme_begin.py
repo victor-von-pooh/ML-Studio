@@ -102,7 +102,7 @@ PICK_AGAIN = (
     "るときに、もう一度この層を選んでください。"
 )
 
-# 書いたモデルと層を, 今の問題の設定では使わないことの文. 「モデルの名前と層の番号は、問
+# 書いたモデルと層を, 今の問題の設定では使わないことの文. 「モデルの名前と層の番号は問
 # 題の設定に入れてありますが、」に続ける
 OTHER_METHOD = "今の作り方「{}」では使いません。"
 NO_METHOD = "作り方を選んでいないので、使うかはまだ決まっていません。"
@@ -112,7 +112,7 @@ CHOOSE_METHOD = (
     + "のどれかを選んでください。"
 )
 OTHER_REASON = "今の問題の設定では使いません。{}。"
-UNDECIDED = "使うかどうかは、データと、残りの問いの答えで決まります。"
+UNDECIDED = "使うかどうかはデータと、残りの問いの答えで決まります。"
 
 
 # 問いの問題を作るときに送る項目. layer を送ると, その層からモデルを組む問題にする
@@ -301,7 +301,7 @@ def read_use(view: Mapping[str, Any]) -> Use:
     Parameters
     ----------
     view: Mapping[str, Any]
-        問題の設定の段階の GET /problems/{識別子} の値. base の example は, その層から組
+        問題の設定の段階の GET /problems/{識別子} の値. base の example はその層から組
         む雛形の名前で, 使わなければ None. 段に分けた問題では, 段ごとの base を見る
 
     Returns
@@ -393,7 +393,7 @@ def has_base(place: str, begun: Begun) -> bool:
         LOGGER.warning("元にする公開のモデルを読めません: %s", error)
         return False
     base = mapping(problem.get(BASE_KEY))
-    # (決まっていない項目は, 段階が書かない)
+    # (決まっていない項目は段階が書かない)
     has = all(
         base.get(key) == value
         for key, value in layer_base(begun.model, begun.layer).items()

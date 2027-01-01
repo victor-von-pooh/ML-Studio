@@ -824,7 +824,7 @@ def test_two_conclusions_refused(themes: Themes) -> None:
     second = premise(theme["questions"][0])
     refused = themes.ask(theme, "次の問い", 400, premises=[first, second])
     assert refused == {
-        "detail": "問い「土台」の結論は、1 つだけ選んでください。"
+        "detail": "問い「土台」の結論は 1 つだけ選んでください。"
     }
 
 
@@ -1733,7 +1733,7 @@ def test_methods(themes: Themes) -> None:
     ("extra", "status", "part"),
     [
         ({"kind": "choose"}, 422, "比べるものを入れてください。"),
-        ({"margin": 0.1}, 422, "気にしない差の範囲は、「どれにするか」"),
+        ({"margin": 0.1}, 422, "気にしない差の範囲は「どれにするか」"),
         (
             {"kind": "choose", "compare": ["A", "B"], "margin": -1},
             422,

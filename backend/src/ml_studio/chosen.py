@@ -1,7 +1,7 @@
 """
 スマホ用の API で, 選ばれた行の一覧の言葉と行を組み立てる関数
 
-言葉の決まりは, ML-Provide の画面 (chosenRows.ts と ChosenRowsCard.tsx)
+言葉の決まりは ML-Provide の画面 (chosenRows.ts と ChosenRowsCard.tsx)
 に合わせる. ML-Provide で言葉を変えるときは, こことテストも合わせる
 """
 

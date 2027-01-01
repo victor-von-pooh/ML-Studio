@@ -76,7 +76,7 @@ MAIN_SETTINGS = (
 )
 
 # ML-Found が型と既定の値を決めている節. 書いていない項目には既定の値が入るので, 名前の
-# 表に無い項目は, 結果に関わらないもの (出力先, 記録や保存の仕方, 進捗の表示など)
+# 表に無い項目は結果に関わらないもの (出力先, 記録や保存の仕方, 進捗の表示など)
 FOUND_SECTIONS = ("experiment.", "trainer.", "optimizer.", "scheduler.")
 
 # 使う人が変えるものではないので, 違いを知らせない設定 (問題ごとに決まる場所, 仮のモデル
@@ -179,7 +179,7 @@ def is_compared(key: str, pair: tuple[dict[str, Any], dict[str, Any]]) -> bool:
     """
     if key in FIXED_SETTINGS or key in SPEED_PARAMS:
         return False
-    # 絶対パスは, 問題が違えば必ず違う場所
+    # 絶対パスは問題が違えば必ず違う場所
     if any(str(settings.get(key)).startswith(("/", "~")) for settings in pair):
         return False
     if key.startswith((OPTIMIZER_PARAMS, SCHEDULER_PARAMS)):
@@ -286,7 +286,7 @@ def changed_settings(
     Returns
     ----------
     changes: list[str]
-        「エポック数は 50 から 200」の形の文字の並び. 知らない項目は, 設定ファイルに書
+        「エポック数は 50 から 200」の形の文字の並び. 知らない項目は設定ファイルに書
         いてある名前で, 知っている項目の後に並べる
     """
     pair = (flat_settings(previous), flat_settings(new))
@@ -503,7 +503,7 @@ async def with_settings(
         return reply
     if not new or not previous:
         return reply
-    # 引数の名前の表は, 学習が PyTorch を読んでいる間は待たされる
+    # 引数の名前の表は学習が PyTorch を読んでいる間は待たされる
     changes = await run_in_threadpool(changed_settings, new, previous)
 
     return {**reply, SETTINGS_KEY: changes}

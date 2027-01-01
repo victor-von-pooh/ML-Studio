@@ -1,7 +1,7 @@
 """
 画像と正解の領域の組のデータを扱うモジュール
 
-画像を塗り分ける課題では, 学習に使う画像と領域のフォルダは, 問題に入れたデータの場
+画像を塗り分ける課題では, 学習に使う画像と領域のフォルダは問題に入れたデータの場
 所ではなく, 問題の設定の data.export (ファイルの組の書き出しの設定) で決まる. 画像の
 分類と同じ流れで評価用のデータを取り分けられるように, 問題を読むときに, データの場所
 と読み方をその 2 つのフォルダに合わせる
@@ -10,7 +10,7 @@
 する. 推論の段階が取り分けた 2 つの側も, この並びになる. 離れていれば, 画像のフォルダ
 をデータの場所にし, 領域のフォルダを読み方の設定 (masks) に入れる
 
-同じ画像かは, 画像のファイルだけで見分ける. 何も写っていない領域のように, 領域のファ
+同じ画像かは画像のファイルだけで見分ける. 何も写っていない領域のように, 領域のファ
 イルは別の画像と中身が同じことがある
 """
 
@@ -333,7 +333,7 @@ class Placed(NamedTuple):
 
 
 # まとまりなしで取り分けた評価用の画像に, 今の問題の表からまとまりを付けたもの.
-# shared は, 同じまとまりの画像が今の問題のデータにもあるか. clashed は, 名前が同じで
+# shared は同じまとまりの画像が今の問題のデータにもあるか. clashed は名前が同じで
 # 中身の違う画像が今の問題のデータにあり, 表の行がどちらの画像かを決められないか (この
 # とき data はまとまりを付けていない)
 class Grouped(NamedTuple):
@@ -551,7 +551,7 @@ def mask_classes(bundle: Mapping[str, Any]) -> list[dict[str, str]]:
         return []
     names = [str(name) for name in output.get("classes") or values]
     classes = [
-        # 推論の段階は, 渡した文字を先に名前とみなす. 値がほかのクラスの名前と同じな
+        # 推論の段階は渡した文字を先に名前とみなす. 値がほかのクラスの名前と同じな
         # ら, 名前で渡す
         {"value": name if str(value) in names else str(value), "name": name}
         for value, name in zip(values, names, strict=False)
@@ -643,7 +643,7 @@ def with_groups(problem_file: str, data: EvaluationData) -> Optional[Grouped]:
     まとまりなしで取り分けた評価用の画像に, 今の問題のまとまりの表から, まとまりを
     付ける関数
 
-    分析の段階は, データに無い画像の行が表にあっても受け取る. 評価用の画像の分も表に
+    分析の段階はデータに無い画像の行が表にあっても受け取る. 評価用の画像の分も表に
     書いてあれば, まとまりごとに分けて学習したモデルも測れる
 
     Parameters
@@ -820,7 +820,7 @@ def recorded_data(problem_file: str) -> dict[str, Any]:
     問題の設定のファイルから, 受け渡しの値の data のうち, データの場所と読み方と正解
     の列を読む関数
 
-    問題の設定の段階は, 答えていない必須の問いが 1 つでもあれば, 受け渡しの値を返さ
+    問題の設定の段階は答えていない必須の問いが 1 つでもあれば, 受け渡しの値を返さ
     ない. 答える前でも, 入れたデータの場所はファイルに書いてある
 
     Parameters
@@ -894,7 +894,7 @@ async def read_recorded(stages: StageClient, problem: str) -> dict[str, Any]:
     Returns
     ----------
     view: dict[str, Any]
-        read_problem の値. 補ったときの handoff は, recorded_data の値の data だけ. 段
+        read_problem の値. 補ったときの handoff は recorded_data の値の data だけ. 段
         に分けた問題では補わない
 
     Raises

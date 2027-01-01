@@ -170,7 +170,7 @@ test('画像の塗り分けで次の問いへ進み, 前のモデルと同じ画
     .fill('層\t正解率\n1 層目\t0.61\n2 層目\t0.74\n3 層目\t0.7')
   await table.getByRole('button', { name: '貼り付けた行を足す' }).click()
   await expect(table.getByRole('status')).toContainText('3 行を表に足しました。')
-  const outside = '数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。'
+  const outside = '数の表の数は使う人が手で入れたものです。ML-Studio では確かめていません。'
   await expect(page.getByRole('list', { name: '必ず残る限界' })).toContainText(outside)
   const question = `学習を長くすると良くなるか ${opened}`
   await page.getByRole('textbox', { name: '次の問い' }).fill(question)

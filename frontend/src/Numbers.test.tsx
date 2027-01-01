@@ -31,9 +31,9 @@ import {
 
 const URL = `/problems/${PROBLEM}/answer`
 
-const ORIGIN = '数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。'
+const ORIGIN = '数の表の数は使う人が手で入れたものです。ML-Studio では確かめていません。'
 const MIXED =
-  '「手で入れた数」と書いてある表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。'
+  '「手で入れた数」と書いてある表の数は使う人が手で入れたものです。ML-Studio では確かめていません。'
 const NO_RANGE =
   '数の表に、幅を書いていない行があります。その行の値の違いが、たまたまかどうかは分かりません。'
 const NO_COUNT =

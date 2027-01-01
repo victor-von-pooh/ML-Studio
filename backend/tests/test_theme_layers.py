@@ -662,7 +662,7 @@ def test_tables(themes: Measuring) -> None:
 
     # 比べる相手の表だけを見ても, 何と比べるのかが分かる
     assert baseline["what"] == "層の値と比べる相手の MAE（小さいほど良い）"
-    assert "「中身を見ない答え」は、モデルを使わずに" in baseline["how"]
+    assert "「中身を見ない答え」はモデルを使わずに" in baseline["how"]
     assert "「重みが乱数」の行は" in baseline["how"]
     names = [(row["name"], row["value"]) for row in baseline["rows"]]
     assert names == [
@@ -723,7 +723,7 @@ def test_table_words(themes: Measuring) -> None:
     main, baseline = item["tables"]
     assert "recall（大きいほど良い）" in main["what"]
     assert "「高さ」が「高い」のものを、当てたいもの" in main["how"]
-    assert "「人」が同じものは、同じ組に" in main["how"]
+    assert "「人」が同じものは同じ組に" in main["how"]
     # 値を求められなかった層は選べず, 表に無いことが分かる
     assert "入れていません（「encoder」の層 0）" in main["how"]
     pick = {"name": "「head」の出力", "node": "head", "layer": None}

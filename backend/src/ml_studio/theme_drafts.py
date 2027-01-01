@@ -70,7 +70,7 @@ CLASS_METRICS = ("iou",)
 
 # 当たりと答える行を損得で決める問題で, 測る項目の下書きにするものと, 選んだとき
 # に添える文. 常に多い方の答えを返すやり方は accuracy が高いので, 損得で決めた答え
-# は, 役に立つモデルでも accuracy では負けやすい
+# は役に立つモデルでも accuracy では負けやすい
 GAIN_METRIC = "precision"
 GAIN_ACCURACY_NOTE = (
     "この問題は「{positive}」と答える行を損得で決めるので、accuracy は低く出る"
@@ -298,8 +298,8 @@ def evaluation_draft(settings: Settings, eyed: bool = False) -> dict[str, Any]:
     ----------
     evaluation: dict[str, Any]
         EvaluationInput の項目. 学習の指標と問題のデータで測る. 指標を
-        選ばない問題は, 課題の数字か人の目で見る評価にする. 正解の無い
-        生成は, 指標があっても人の目で見る評価にする. 見比べて答えられる
+        選ばない問題は課題の数字か人の目で見る評価にする. 正解の無い
+        生成は指標があっても人の目で見る評価にする. 見比べて答えられる
         問題では, 課題の数字も使わない (見比べて分かるのは作ったものの良さ
         で, 課題の数字ではない)
     """
@@ -401,7 +401,7 @@ def gain_notes(
     Returns
     ----------
     notes: dict[str, str]
-        項目の名前から文. precision の文は, 損得が列の名前で境が 1 つに決まらない
+        項目の名前から文. precision の文は損得が列の名前で境が 1 つに決まらない
         か, どの行も得にならなければ入れない
     """
     notes = {
@@ -583,7 +583,7 @@ def answer_draft(
     ----------
     answer: str
         推論の結果の結論と, 理由の最初の文. 機械学習を使わないと決めた問題
-        は, その理由. 下書きにできるものが無ければ空の文字列
+        はその理由. 下書きにできるものが無ければ空の文字列
     """
     if settings.answers.get("ml.use") is False:
         reason = text(settings.answers.get("ml.reason")) or ""

@@ -22,8 +22,7 @@ const MEASURE = `/problems/${PROBLEM}/measurement`
 const OTHER = 'result-other'
 const APART = 'result-apart'
 const REASON = 'ほかのモデルと同じ行で測れないので、並べていません。'
-const UNSURE =
-  'どれが一番良いかは、まだ分かりません。「深い木」と「浅い木」の差がはっきりしません。'
+const UNSURE = 'どれが一番良いかはまだ分かりません。「深い木」と「浅い木」の差がはっきりしません。'
 const done: Answer = [201, { theme: themeOf(), question: SECOND, next: null, failure: null }]
 
 /** 並べた様子 */

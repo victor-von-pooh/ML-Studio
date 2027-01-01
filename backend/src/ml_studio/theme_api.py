@@ -97,7 +97,7 @@ MISSING_EVIDENCE = "根拠に選んだ問題は一覧にありません。"
 
 # 何で測るかの決まっていない問題の答えを, テーマの画面から確定しようとしたときの文
 UNSETTLED = (
-    "この問いは、何で測るかがまだ決まっていません。問題のページで、何で測るかを"
+    "この問いは何で測るかがまだ決まっていません。問題のページで、何で測るかを"
     "決めてから答えを確定してください。"
 )
 
@@ -354,8 +354,8 @@ def placed_question(
     Returns
     ----------
     placed: Question
-        問題のある問いは, そのまま. 問題を付けずに答えた問いなら, その答えから足す次の
-        問い (next_asked). 問題の消えた問いは, 作り直すときと同じく, 引き継いだモデル
+        問題のある問いはそのまま. 問題を付けずに答えた問いなら, その答えから足す次の
+        問い (next_asked). 問題の消えた問いは作り直すときと同じく, 引き継いだモデル
         の記録を renewed_inherited の値にしたもの
     """
     if question.problem in names:
@@ -490,7 +490,7 @@ def switched_view(theme: Theme, question: Question) -> Optional[str]:
     switched: Optional[str]
         一番近い, モデルを作って答えた問い (nearest_question) の評価が, この問いと違う
         ときに, その識別子. 比べる相手がその問いかでは決めない (同じ評価でも, 前提を直
-        した後は, 比べる相手が一番近い問いと違うことがある). 替わっていなければ None
+        した後は比べる相手が一番近い問いと違うことがある). 替わっていなければ None
     """
     nearest = nearest_question(theme, question)
     if nearest is None or is_same_evaluation(
@@ -736,7 +736,7 @@ def question_view(
         unkeepable (問題が消えていて「このままでよい」とできない理由. できるなら
         None), unit (評価に使うデータの数え方), source, start, compares_with,
         switched_from (source_view の値), next_choices (next_view の値), layers
-        (layer_starts の値) を足したもの. problem は, 問いも根拠も引き継ぐモデルも借
+        (layer_starts の値) を足したもの. problem は問いも根拠も引き継ぐモデルも借
         りたモデルも残した中身も problem_view の値, begun は begun_view の値, borrows は
         borrows_from の値 (今ある問題が分からなければ False)
     """
@@ -1013,7 +1013,7 @@ async def read_view(
     """
     開いたか直したテーマの問いと評価を問題にも書き, 画面に返す形にする関数
 
-    開くたびに書くのは, 前に書けなかった問題をそろえるため
+    開くたびに書くのは前に書けなかった問題をそろえるため
 
     Parameters
     ----------
@@ -1042,7 +1042,7 @@ async def check_evidence(
     """
     根拠に選んだ問題が今もあるかを確かめる関数
 
-    前の結論で使った根拠は, 元の問題が消えていても使えるように確かめない. 数の表に
+    前の結論で使った根拠は元の問題が消えていても使えるように確かめない. 数の表に
     は元の問題が無いので飛ばす
 
     Parameters
@@ -1321,7 +1321,7 @@ def add_theme_routes(
         評価を直す関数
 
         名前のほかを直すと, その評価で結論を確定した問いに見直しの印が付く.
-        前の中身は, 確定した結論に残っている
+        前の中身は確定した結論に残っている
 
         Parameters
         ----------
@@ -1623,7 +1623,7 @@ def add_theme_routes(
         見直しの印の付いた問いを「このままでよい」とする関数
 
         今の線と評価で確定できない答えは, 確定するときと同じ確認で断る. 問題が
-        消えた問いは, 測り直すことも答え直すこともできない. 線か評価が変わって
+        消えた問いは測り直すことも答え直すこともできない. 線か評価が変わって
         いれば断り, 前提の答えが変わっただけなら, 測り直していないことを残して
         認める
 

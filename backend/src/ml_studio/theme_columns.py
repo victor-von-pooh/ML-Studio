@@ -123,7 +123,7 @@ def counts_of(body: Mapping[str, Any]) -> dict[str, int]:
     """
     推論の段階の返事から, 外した行の理由ごとの数を取り出す関数
 
-    推論の段階は, 正解だけが違う行も無い行 (missing) に数える. 正解を直しただけ
+    推論の段階は正解だけが違う行も無い行 (missing) に数える. 正解を直しただけ
     のデータに「無い」と書くと何のことか分からないので, 分けて数える
 
     Parameters
@@ -407,7 +407,7 @@ async def fill_columns(
             )
         )
     except StageError as error:
-        # 400 の文は, データの何が合わないかを人に伝える文. ただし失敗したのに
+        # 400 の文はデータの何が合わないかを人に伝える文. ただし失敗したのに
         # フォルダがあるときは, 使う人に直せることが無いので決まった文にする
         detail = text(error.detail)
         if error.status != 400:
@@ -604,7 +604,7 @@ def write_whole(
     data = first.evaluation_data
     before = read_checked(data, first.evaluation_digest).rows.texts
     options = data.options or {}
-    # 空の欄は, 空の文字と欠損のどちらで読まれても同じものとして扱う
+    # 空の欄は空の文字と欠損のどちらで読まれても同じものとして扱う
     joined = pd.concat(
         [before, *(table.reindex(columns=before.columns) for table in tables)],
         ignore_index=True,

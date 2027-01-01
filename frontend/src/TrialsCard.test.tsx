@@ -438,7 +438,7 @@ const single = (changed: Partial<AnswerSource> = {}): AnswerSource => {
 }
 
 const OWN = 'この問題で方策を学習した環境'
-const UNCHECKED = '使ってよい線に届いているかは、確かめていません。'
+const UNCHECKED = '使ってよい線に届いているかは確かめていません。'
 const resulted = () => within(screen.getByRole('region', { name: '方策を環境で動かした結果' }))
 
 it('1 つ目の問いでは, 学習した方策を線と比べ, でたらめに動く方策より良いかも見せる', async () => {

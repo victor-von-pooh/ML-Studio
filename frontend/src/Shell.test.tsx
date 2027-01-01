@@ -4236,7 +4236,7 @@ describe('答えを確定して次の問いへ進む', () => {
 
     it('データを替えていなくても, ほかの評価に使う行が後から取り分けられていれば知らせる', async () => {
       const unsure =
-        '評価「客数」に使う行を見分けられません。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
+        '評価「客数」に使う行を見分けられません。評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
       show('none', false, { ...held, columns: [], replaced: false, unsure })
       window.history.replaceState(null, '', `/overview?project=${NEXT}`)
       render(<Shell />)
@@ -4330,7 +4330,7 @@ describe('答えを確定して次の問いへ進む', () => {
     describe('この問いの評価の行は除けず, ほかの評価に使う行だけを除けるとき', () => {
       const reason = '列「calls」の値を、評価用の行に入れられません。'
       const unsure = '評価「客数」に使う行のうち 3 行を見分けられません。'
-      const ENDING = '評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
+      const ENDING = '評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
       const why = `このまま学習しても、評価用の行では正しく測れません。${reason}`
       const partly = { ...held, rows: 75, total: 175, rest_rows: 325, reason, unsure }
       /** 除いた後の, 問いの記録. 除けなかった理由が残り, 評価の行の数は消える */
@@ -4548,7 +4548,7 @@ describe('答えを確定して次の問いへ進む', () => {
   it('ほかの評価に使う行を除けなかった問題では, データの所にその理由を出す', async () => {
     mockProblems([second])
     const left =
-      '評価「客数」に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
+      '評価「客数」に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
     const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: null }
     const theme = { ...link, order: 2, next: null, passed: { ...rows, dropped_rows: null, left } }
     const body = { ...derivedOverview(NEXT), name: second.name, theme }
@@ -4634,7 +4634,7 @@ describe('答えを確定して次の問いへ進む', () => {
     it('モデルの段階の所に, どの層から組むかを出す', async () => {
       await show({})
       expect(screen.getByTestId('overview-note-model')).toHaveTextContent(
-        'someone/speech の層 8 からモデルを組みます。モデルの名前と層の番号は、問題の設定に入っています。',
+        'someone/speech の層 8 からモデルを組みます。モデルの名前と層の番号は問題の設定に入っています。',
       )
       expect(screen.getByTestId('overview-note-model')).not.toHaveTextContent('手順の下書き')
       expect(screen.getAllByTestId(/^overview-note-/)).toHaveLength(1)
@@ -4652,7 +4652,7 @@ describe('答えを確定して次の問いへ進む', () => {
       await show({ used: false, unused })
       const note = screen.getByTestId('overview-note-model')
       expect(note).toHaveTextContent(
-        `someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は、問題の設定に入れてありますが、${unused}`,
+        `someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は問題の設定に入れてありますが、${unused}`,
       )
       expect(note).not.toHaveTextContent('組みます')
     })
@@ -4661,7 +4661,7 @@ describe('答えを確定して次の問いへ進む', () => {
       await show({ used: null })
       const note = screen.getByTestId('overview-note-model')
       expect(note).toHaveTextContent(
-        'someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は、問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。',
+        'someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。',
       )
       expect(note).not.toHaveTextContent('組みます')
     })

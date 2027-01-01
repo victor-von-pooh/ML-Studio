@@ -562,7 +562,7 @@ describe('テーマの画面', () => {
 
   it('ほかの評価に使う行を除けなかった問いに, その理由を出す', async () => {
     const left =
-      '「需要」の評価に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
+      '「需要」の評価に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
     const none = { evaluation_digest: null, evaluation_rows: null, rest_rows: null }
     const passed = { ...none, excluded_rows: null, reason: null, again: null, ...NO_OTHERS, left }
     await openTheme([

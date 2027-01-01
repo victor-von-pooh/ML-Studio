@@ -432,7 +432,7 @@ def test_other_kinds_refused(
     theme = themes.ask(themes.start(), "8 層でよいか", kind=kind, **extra)
     refused = themes.confirm(theme, 0, 400, evidence=[table()], **conclusion)
     assert refused == {
-        "detail": "「数の表」は、「どうなっているか」の問いにだけ入れられます。"
+        "detail": "「数の表」は「どうなっているか」の問いにだけ入れられます。"
     }
     themes.confirm(theme, 0, **conclusion)
 
@@ -488,7 +488,7 @@ def test_other_kinds_refused(
         ),
         (
             {**table(), "kind": "result", "id": "r-1", "problem": PROBLEM},
-            "根拠の値が正しくありません。数は、「数の表」の根拠にだけ入れられ"
+            "根拠の値が正しくありません。数は「数の表」の根拠にだけ入れられ"
             "ます。",
         ),
     ],
