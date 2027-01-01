@@ -6,7 +6,7 @@
 と, その行では前のモデルと比べられなくなる. 学習の前に気付けるように, 問題のデータ
 が替わっていたら, 推論の段階に行を分けてもらって, 入っている行の数を知らせる
 
-推論の段階は, 行の中身が全て同じかで見分ける. 評価に使う行の値が変わっていても, 会員
+推論の段階は行の中身が全て同じかで見分ける. 評価に使う行の値が変わっていても, 会員
 番号のような番号の列で見分けられれば, 一緒に除く (theme_numbers). 見分けられない行が
 あれば, 学習しても良くなったとは言い切れないので, そのことも学習の前に知らせる
 
@@ -149,7 +149,7 @@ NOT_SEPARATED = (
 # きの文. 入っていないときと同じに黙っていると, 入ったまま学習しても気付けない
 UNREAD_HELD = (
     "この問題のデータの場所が分からないか、読めないので、評価用の行が入っているかを"
-    "確かめられません。入ったまま学習したモデルは、その評価では正しく比べられません。"
+    "確かめられません。入ったまま学習したモデルはその評価では正しく比べられません。"
     "問題の設定で、データを確かめてください。"
 )
 
@@ -181,17 +181,17 @@ COLUMNS_RESET = (
 # 問題のデータを, 評価に使う行と残りの行に分けた結果. total は初めに取り分けた評価
 # に使う行の数, held はそのうち問題のデータに入っている行の数, columns は足した列の
 # 名前, others は一緒に除くほかの行の数. 分けられなければ separated は None で,
-# reason に理由. unsure は, 新しい行か, 評価に使う行の値が変わったものかを見分けられ
-# ない行の数. unit はデータの数え方. replaced は, 引き継いだ残りの行とも, 評価に使う行を
-# 除いた後とも違うデータか. unread は, 問題のデータを読めず, 入っているかを確かめられな
+# reason に理由. unsure は新しい行か, 評価に使う行の値が変わったものかを見分けられ
+# ない行の数. unit はデータの数え方. replaced は引き継いだ残りの行とも, 評価に使う行を
+# 除いた後とも違うデータか. unread は問題のデータを読めず, 入っているかを確かめられな
 # いか. ここまでは問いの評価に使う行のことで (total だけは, 見た評価の全ての合計),
-# cleared は, そこからテーマのほかの評価に使う行も除いたデータ (入っていなければ None),
-# left は, ほかの評価に使う行を除けない理由, digest は分けたデータの中身の値. own は, 推論
+# cleared はそこからテーマのほかの評価に使う行も除いたデータ (入っていなければ None),
+# left はほかの評価に使う行を除けない理由, digest は分けたデータの中身の値. own は推論
 # の段階に分けてもらえないので, 問いの評価に使う行も中身で見分けて, cleared で除いた行の
-# 数 (分けてもらえたか, 理由があって 1 行も除けなければ None). failed は, 推論の段階が答え
-# なくて, 問いの評価に使う行が入っているかを確かめられなかったか. seen は, 入っていないか
-# を見た評価の行の中身の値. said は, 問いの記録と同じデータのときの, 記録に書いてある理由
-# (passed の left). doubts は, 中身で見分けた後も, 問いの評価に使う行が残っているかもしれ
+# 数 (分けてもらえたか, 理由があって 1 行も除けなければ None). failed は推論の段階が答え
+# なくて, 問いの評価に使う行が入っているかを確かめられなかったか. seen は入っていないか
+# を見た評価の行の中身の値. said は問いの記録と同じデータのときの, 記録に書いてある理由
+# (passed の left). doubts は中身で見分けた後も, 問いの評価に使う行が残っているかもしれ
 # ない理由
 class Found(NamedTuple):
     separated: Optional[Separated]
@@ -215,7 +215,7 @@ class Found(NamedTuple):
 
 
 # 評価に使う行を除いて学習する問い. used は問いの評価に取り分けた行の表, made は取り分け
-# た記録 (その行がこの問題のデータに入っていてよければ, どちらも None), others は, 行を
+# た記録 (その行がこの問題のデータに入っていてよければ, どちらも None), others は行を
 # 取り分けたほかの評価
 class Asked(NamedTuple):
     stored: StoredTheme
@@ -340,7 +340,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         習しても, 良くなったとは言い切れない理由か, 評価に使う行が入っているかを確か
         められない理由と, 次にすることか, 評価に使う行を除けない理由のうち, 問いの記録
         にまだ書いていないもの), unit (データの数え方), replaced (引き継いだ残りの行と
-        も, 評価に使う行を除いた後とも違うデータか). rows, total, others は, 問いの評価
+        も, 評価に使う行を除いた後とも違うデータか). rows, total, others は問いの評価
         とほかの評価の合計
     """
     unit = found.unit if found else ROWS
@@ -538,7 +538,7 @@ async def split_rows(
         counts = {
             key: count for key, count in filled.left_out.items() if count
         }
-        # 問題のデータに同じ行が無いか, 正解が違う行は, 番号で見分けられなければ除
+        # 問題のデータに同じ行が無いか, 正解が違う行は番号で見分けられなければ除
         # かずに残る
         held = total - sum(counts.get(key, 0) for key in ABSENT)
         held = max(held, compared.inside if numbers else 0)
@@ -635,7 +635,7 @@ def split_folder(
         ば, 理由も数も無い結果
     """
     data, unit, total = rows.data, data_unit(used), made.evaluation_rows
-    # 後から足した件は, 取り分ける前のデータには無い
+    # 後から足した件は取り分ける前のデータには無い
     whole = made.split_rows()
     nothing = Found(None, total, 0, [], unit=unit)
     folder = Path(data.source).expanduser()
@@ -758,7 +758,7 @@ def separate_changed(
     Returns
     ----------
     record: Optional[Separated]
-        分けた記録. 評価に使う行は, 取り分けたままの表の写し. 書けなければ None
+        分けた記録. 評価に使う行は取り分けたままの表の写し. 書けなければ None
     """
     held, target = place / "evaluation.csv", place / "rest.csv"
     if has_added(used, data):
@@ -1394,7 +1394,7 @@ def kept_reason(asked: Asked, found: Found) -> str:
     ----------
     words: str
         残っている行の数か, 入っているかを見分けられないことと, 分けられない理由. 理由
-        は, 知らせ (held_view の reason) と同じ文のまま入れる
+        は知らせ (held_view の reason) と同じ文のまま入れる
     """
     unit, reason = asked.unit(), found.reason or ""
     evaluation = used_evaluation(asked.stored, asked.question)
@@ -1617,7 +1617,7 @@ async def hand_separated(
     if record is None:
         return None
     absent = sum(record.left_out.get(key, 0) for key in ABSENT)
-    # 後から足した行は, 取り分ける前のデータに無いので, 除いた数に入れない
+    # 後から足した行は取り分ける前のデータに無いので, 除いた数に入れない
     held = made.evaluation_rows - absent - record.added_rows
     passed = passed_record(record, held)
     handed = Handed(rest, passed, record)
@@ -1695,7 +1695,7 @@ async def hand_rows(
         unit = evaluation_unit(evaluation)
         why = error.why
         if why == OTHER_DATA and is_unmodeled(theme, question):
-            # 評価は, モデルの無い前の問いの問題のデータを指している. 元の問題のデータに
+            # 評価はモデルの無い前の問いの問題のデータを指している. 元の問題のデータに
             # 合わせても比べられるようにはならないので, 足りないほうを書く
             why = NO_RESULT
         handed = whole(why, unit)

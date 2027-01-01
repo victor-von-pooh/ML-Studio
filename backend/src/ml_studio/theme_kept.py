@@ -1,7 +1,7 @@
 """
 問題が消えた問いの答えを, そのまま残せるかを決めるモジュール
 
-問題が消えた問いは, 測り直すことも答え直すこともできない. 線か評価が答えを確定
+問題が消えた問いは測り直すことも答え直すこともできない. 線か評価が答えを確定
 したときから変わっていれば, 前の答えが今の線や評価でも正しいかを確かめられない
 ので, 「このままでよい」とはできない. 代わりに, いつの線や評価で決めた答えかと,
 次にすることを文にする. 前提の答えが変わっただけなら, この問いの測り方は変わって
@@ -408,7 +408,7 @@ def unkeepable_text(
     unknown = f"今の{parts}でも同じ答えになるか"
     if parts == LINE and now.question.line is not None:
         unknown = f"{number_text(now.question.line)} に届くか"
-    # いつかを表す形は, 後に続く文につながるように終わりに置く
+    # いつかを表す形は後に続く文につながるように終わりに置く
     placed = sorted(changes, key=lambda change: change.timed)
     was = "で、".join(change.was for change in placed)
     if not placed[-1].timed:

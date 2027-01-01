@@ -76,7 +76,7 @@ class Trained(NamedTuple):
     results: dict[str, Any]
 
 
-# 方策の問題で, 答えの下書きを作る元. evaluation は, まだテーマに付いていない問題の
+# 方策の問題で, 答えの下書きを作る元. evaluation はまだテーマに付いていない問題の
 # 評価の下書き (付いているか, 学習し終えた方策が無ければ None)
 class PolicyGround(NamedTuple):
     source: Source

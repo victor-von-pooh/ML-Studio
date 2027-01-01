@@ -317,7 +317,7 @@ def test_paired_rows() -> None:
     assert (previous["value"], previous["width"]) == ("0.740", None)
     assert "同じ行での新しいモデルの値は 0.820 です。" in previous["note"]
     assert measured_notes(reply) == [
-        "前のモデルが学習に使った 60 行は、前のモデルとの比較に入れていません。"
+        "前のモデルが学習に使った 60 行は前のモデルとの比較に入れていません。"
     ]
 
     # 同じ件なら, 幅も並べる
@@ -427,7 +427,7 @@ def test_rivals() -> None:
     [
         (0.65, 0.77, "を守れています。新しいモデルの値は 0.710（0.650〜"),
         (0.4, 0.55, "を守れていません。"),
-        (0.55, 0.65, "を守れているかは、まだはっきりしません。"),
+        (0.55, 0.65, "を守れているかはまだはっきりしません。"),
     ],
 )
 def test_guards(low: float, high: float, words: str) -> None:

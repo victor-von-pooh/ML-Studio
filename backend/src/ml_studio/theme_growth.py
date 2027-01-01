@@ -4,11 +4,11 @@
 足せるかどうかと, 足せない理由は theme_item_words で決める. ここでは, 足せる問いについ
 て, 何回足してあるか, 同じ人や物を表す列にどれを選べるか, あと何件足せばよさそうかを返
 す. どれも読めなくても行は足せるので, 読めないことで, 測った結果を返せなくはしない. 目
-安は, 幅を求め直すのと, 足りない結果を読むのに時間がかかるので, 測った結果とは別に頼ん
+安は幅を求め直すのと, 足りない結果を読むのに時間がかかるので, 測った結果とは別に頼ん
 でもらう
 
-次にすることは, 1 つの所だけが言う. 件数を増やすかは, 目安を見て決めるものなので, 測っ
-た答えに付いている「増やすと、はっきりすることがあります」の文は, 目安を出す画面では外す
+次にすることは, 1 つの所だけが言う. 件数を増やすかは目安を見て決めるものなので, 測っ
+た答えに付いている「増やすと、はっきりすることがあります」の文は目安を出す画面では外す
 """
 
 import logging
@@ -187,7 +187,7 @@ def key_choices(
     latest = max(records, key=lambda item: item.added_at, default=None)
     group = text(mapping(handoff.get("data")).get("group_column")) or ""
     keys = (latest.key_columns if latest else []) or [group.strip()]
-    # 評価に無い列を選ぶと, 推論の段階が断る. 記録に残した名前は, 端の空白を落としてある
+    # 評価に無い列を選ぶと, 推論の段階が断る. 記録に残した名前は端の空白を落としてある
     choices = {
         "columns": columns,
         "key_columns": [name for name in columns if name.strip() in keys],

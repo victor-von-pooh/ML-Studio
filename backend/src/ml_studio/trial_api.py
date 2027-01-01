@@ -24,7 +24,7 @@ def add_trial_routes(
     """
     方策を動かす API を, ホームと問題のページの API に足す関数
 
-    動かした様子と結果は, 評価用の行で測った結果と同じ API (measure_rows) が返す
+    動かした様子と結果は評価用の行で測った結果と同じ API (measure_rows) が返す
 
     Parameters
     ----------

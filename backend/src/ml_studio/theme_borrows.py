@@ -8,11 +8,11 @@
 
 - 問題が 2 つ出てくる. 「答える問いの問題」と「モデルを作った問題」 (Lent の problem) を
   取り違えると, 評価に使う行がモデルの学習に入っていても見つけられない. 学習に使った行
-  の確かめは, 必ずモデルを作った問題のデータと, その問題の付いた問い (Lent の maker) の
+  の確かめは必ずモデルを作った問題のデータと, その問題の付いた問い (Lent の maker) の
   記録で行う
 - 良かったほうを選んだのと同じ評価の行で線と比べると, 値が実際より良く見える. 選ぶまでに
   比べたモデルの数だけ, モデルを並べて選ぶときと同じように幅を広げる
-- 使うのは, 前の問いで今選んでいるモデル. 前の問いで選び直せば替わる
+- 使うのは前の問いで今選んでいるモデル. 前の問いで選び直せば替わる
 """
 
 from collections.abc import Collection, Mapping
@@ -42,7 +42,7 @@ NO_LENT = (
 NO_LENT_NEXT = "この問題でモデルを学習し直し、推論まで進めてから、もう一度開いてください。"
 
 
-# 前の問いで選んだモデルは, 「どれにするか」の答えには使えないことと, 次にすることの文
+# 前の問いで選んだモデルは「どれにするか」の答えには使えないことと, 次にすることの文
 ONLY_USABLE = "前の問いで選んだモデルをそのまま測っているので、「どれにするか」には答えられません。"
 BACK_TO_USABLE = (
     "問い方を「使ってよいか」に戻すか、この問題でモデルを学習し直し、推論まで進めてくだ"
@@ -52,7 +52,7 @@ BACK_TO_USABLE = (
 
 # 前の問いから借りたモデル. problem はモデルを作った問題 (答える問いの問題とは違う) で,
 # name はその名前, maker はその問題の付いた問い (問いから外してあれば None). chosen は
-# モデルを選んだ前の問い. picked は, 評価用の行で測った値を見て, 選ぶまでに比べたモデルの
+# モデルを選んだ前の問い. picked は評価用の行で測った値を見て, 選ぶまでに比べたモデルの
 # 数
 class Lent(NamedTuple):
     problem: str
@@ -376,7 +376,7 @@ async def read_lent(
         return None
     items = await read_results(stages, model.problem, identified=True)
     result = next((item for item in items if item["id"] == model.result), None)
-    # 段をつないだ結果と, 1 つの段だけの結果は, 評価用の行では測れない
+    # 段をつないだ結果と, 1 つの段だけの結果は評価用の行では測れない
     if result is None or result["chain"] or result["part"]:
         return None
     maker = next(

@@ -6,7 +6,7 @@ ML-Studio の画面とスマホ用の API が出す名前を引く
 推論パッケージの種類はタスクに当たるものが ML-Quest の TASK_NAMES, データの
 種類が ML-EDA の KIND_NAMES, 残りが ML-Inference の BUNDLE_KIND_NAMES.
 学習の評価の段階は ML-Quest の ml_quest.verdict, この結果の判定は ML-Provide
-の ml_provide.verdict_names. 学習の警告は, 警告を判定するスマホ用の API が
+の ml_provide.verdict_names. 学習の警告は警告を判定するスマホ用の API が
 値を決めるので, 名前もここで持つ
 """
 

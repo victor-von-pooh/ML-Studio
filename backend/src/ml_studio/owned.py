@@ -23,7 +23,7 @@ LOGGER = logging.getLogger(__name__)
 OWNED_STAGES = ("data", "train", "infer")
 DELETE_ORDER = ("infer", "train", "data")
 
-# 画面に出す段階の並び (段階の並びの順. モデルの作成・選定の段階が持つのは, 前の問題
+# 画面に出す段階の並び (段階の並びの順. モデルの作成・選定の段階が持つのは前の問題
 # から引き継いだ定義の写しだけで, 使う人が作った物は無いので並べない)
 SHOWN_STAGES = ("problem", "data", "train", "infer")
 
@@ -374,7 +374,7 @@ async def delete_owned(
         except StageError as error:
             raise failed_text(stage, error, removed) from error
         removed.append(stage)
-    # 引き継いだ定義の写しは, 消せなくても段階が後で片付けるので, 問題を消すのを止めない
+    # 引き継いだ定義の写しは消せなくても段階が後で片付けるので, 問題を消すのを止めない
     try:
         await stages.post("model", "/problems/owned/delete", owned["payload"])
     except StageError as error:

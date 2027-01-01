@@ -132,7 +132,7 @@ def test_more_gain(answers: Gaining, metric: dict[str, str]) -> None:
     answers.meter.decision = YEN
     _, found = answers.compare((243, 82), metric)
     # 外れの 134 行に行動しなくなったので, 134 × 1,000 ÷ 600
-    words = "得は、測った 1 行あたり 223 円増えました（差の幅は "
+    words = "得は測った 1 行あたり 223 円増えました（差の幅は "
     draft = found["draft"]
     assert words in found["report"]["headline"]
     assert words in draft["answer"]
@@ -160,7 +160,7 @@ def test_less_gain(answers: Gaining) -> None:
     text = found["draft"]["answer"]
     assert text.startswith(SPLIT_CHOICE)
     assert "precision が 0.478 高くなりました（" in text
-    assert "一方で、得は、測った 1 行あたり 48 円減りました。" in text
+    assert "一方で、得は測った 1 行あたり 48 円減りました。" in text
     assert "減ったとはまだ言えません" in text
     assert "新しいモデルを選びます" not in text
     assert (found["improved"], found["worsened"]) == (False, True)
@@ -190,9 +190,7 @@ def test_clear_loss(answers: Gaining) -> None:
     _, found = answers.compare((24, 20), kind="choose")
     text = found["draft"]["answer"]
     assert text.startswith(SPLIT_CHOICE)
-    assert (
-        "一方で、得は、測った 1 行あたり 156 円減りました（差の幅は " in text
-    )
+    assert "一方で、得は測った 1 行あたり 156 円減りました（差の幅は " in text
     assert "まだ言えません" not in text
 
 

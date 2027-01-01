@@ -1,11 +1,11 @@
 """
 答えの根拠にする数の表の決まりのモジュール
 
-人が書いた数は, ML-Studio が測っていないので, 元のデータも計算も確かめられない. 答え
+人が書いた数は ML-Studio が測っていないので, 元のデータも計算も確かめられない. 答え
 を読む人が測った結果と取り違えないように, 確かめていないことを答えの限界に必ず残す.
 モデルの層ごとに測った数には, 代わりに, 測った側の知らせを必ず残す
 
-断る決まりは, 記録を読むときには確かめない. 後から決まりを足しても, 前に保存した
+断る決まりは記録を読むときには確かめない. 後から決まりを足しても, 前に保存した
 テーマを読めるようにするため
 """
 
@@ -74,8 +74,8 @@ def refused_table(table: Numbers) -> Optional[str]:
     """
     送られた数の表を, 断る理由を返す関数
 
-    測った表は, 人が直せないので, 直してもらう決まりを当てはめない (層の多いモデルで
-    は, 行の数も上限を超える)
+    測った表は人が直せないので, 直してもらう決まりを当てはめない (層の多いモデルで
+    は行の数も上限を超える)
 
     Parameters
     ----------
@@ -129,11 +129,11 @@ def refused_numbers(kind: str, evidence: Sequence[Evidence]) -> Optional[str]:
         断らなければ None
     """
     tables = number_tables(evidence)
-    # 使ってよいか, どれにするかは, 同じ行で測って決める. 確かめていない数や, 層ごと
+    # 使ってよいか, どれにするかは同じ行で測って決める. 確かめていない数や, 層ごと
     # に読み取った数で言い切れるようにすると, モデルを測らずに答えられてしまう
     if tables and kind != "describe":
         return (
-            f"「{EVIDENCE_NAMES['numbers']}」は、"
+            f"「{EVIDENCE_NAMES['numbers']}」は"
             f"「{QUESTION_KIND_NAMES['describe']}」の問いにだけ入れられます。"
         )
     reason = next(filter(None, map(refused_table, tables)), None)

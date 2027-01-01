@@ -606,7 +606,7 @@ def test_added_pairs(answers: Siding) -> None:
     # 分からなかったことを「どうなっているか」に残して, 先へ進める
     told = answers.seen(problem, "describe")
     assert told["draft"]["answer"].startswith(
-        "どちらが良いかは、まだ分かりません"
+        "どちらが良いかはまだ分かりません"
     )
     assert told["improved"] is False
     answers.settle(problem, told, kind="describe")

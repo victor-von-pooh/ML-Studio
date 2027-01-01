@@ -789,7 +789,7 @@ def test_answer_refused(answers: Opening) -> None:
     refuse(409, CHANGED_THEME, revision="0" * 64)
     refuse(
         400,
-        "「数の表」は、「どうなっているか」の問いにだけ入れられます。",
+        "「数の表」は「どうなっているか」の問いにだけ入れられます。",
         question=FOLLOWING,
         conclusion={**FOUND, "verdict": "unclear"},
     )

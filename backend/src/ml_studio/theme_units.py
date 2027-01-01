@@ -195,7 +195,7 @@ def passed_unit(theme: Theme, question: Question) -> str:
     digest = question.passed.evaluation_digest if question.passed else None
     begun = question.begun
     if digest is None and begun is not None and begun.placed:
-        # 除いたのは, 選んだ層を測ったデータから
+        # 除いたのは選んだ層を測ったデータから
         return written_unit(begun.data)
     used = theme.evaluation(question.evaluation)
     nearest = nearest_question(theme, question) if used is None else None

@@ -6,8 +6,8 @@
 か前のモデルの学習に使った行を見分けられなければ, 足さずに, どのモデルのことかと直し方
 を返す
 
-選んでいない候補は, 確かめられなければ, 比べる相手から外して足す. 今の評価とは違う分け方
-で学習した候補が 1 つ残っているだけで足せなくなるのを防ぐため. 外した候補の名前は, 足した
+選んでいない候補は確かめられなければ, 比べる相手から外して足す. 今の評価とは違う分け方
+で学習した候補が 1 つ残っているだけで足せなくなるのを防ぐため. 外した候補の名前は足した
 結果に添えて伝える. 後でその候補を選ぶと, 学習に使った行と同じ人の行が足した行に入ってい
 るかもしれない. 同じ人を表す列があるか, 学習に使った行を見分けられなければ, 測った値は出
 すが, 使ってよいとは言い切らない (Measures.traced)
@@ -15,7 +15,7 @@
 足せる問いかと, 足せない理由の文は theme_item_words で決める
 
 推論の段階が書き終えるまで, テーマの記録は変えない. 途中で止まっても評価は元のまま残
-り, 使われないフォルダは, 取り分けと同じ決まり (ThemeStore.clear_rows) で次に消える.
+り, 使われないフォルダは取り分けと同じ決まり (ThemeStore.clear_rows) で次に消える.
 同じ頼みをもう一度受けたら, 足さずに, 前に足した結果を返す
 """
 
@@ -147,7 +147,7 @@ class Learned(NamedTuple):
 # 足すように頼むもの. digest は足すデータの中身の値, evaluation は行を足す前の評価,
 # made はその行を取り分けた記録, base は実際に行を足す表かフォルダ, models は照らす全て
 # のモデル, measured は言い切れなかった結果, theme_id は足した行を置くフォルダのテーマ
-# (まだテーマに付いていない問題では, 取り分けた行の theme). maker は, 前の問いで選んだ
+# (まだテーマに付いていない問題では, 取り分けた行の theme). maker は前の問いで選んだ
 # モデルをそのまま測っているときの, そのモデルを作った問題
 class Order(NamedTuple):
     theme_id: str
@@ -376,7 +376,7 @@ async def apart_places(
     今の評価とは違う分け方で学習した, 必ず確かめるモデルを探す関数
 
     評価の行を取り分けた問題のモデルが, その行を学習に使っていれば, 別の分け方で学習した
-    もの. ほかの問題のモデルは, 学習に渡したデータが残っていれば確かめられるので入れない
+    もの. ほかの問題のモデルは学習に渡したデータが残っていれば確かめられるので入れない
 
     Parameters
     ----------
@@ -800,7 +800,7 @@ class Items:
         Returns
         ----------
         models: list[Compared]
-            モデル. 初めは, 答えに選んだモデル
+            モデル. 初めは答えに選んだモデル
 
         Raises
         ----------
@@ -925,7 +925,7 @@ class Items:
         Returns
         ----------
         learned: Learned
-            データと中身の値. 学習したときのままかは, 推論の段階が確かめる
+            データと中身の値. 学習したときのままかは推論の段階が確かめる
 
         Raises
         ----------
@@ -993,7 +993,7 @@ class Items:
         lent = before.source.lent
         own = takes_own_rows(theme, question)
         if lent is not None:
-            # 列の値は, モデルを作った問題のデータから入れている
+            # 列の値はモデルを作った問題のデータから入れている
             own = made.problem == lent.problem
             question = lent.viewed(question, made) or question.model_copy(
                 update={"separated": None}
@@ -1038,7 +1038,7 @@ class Items:
         Returns
         ----------
         added: Added
-            行を足した記録. models は, 外さなかったモデル
+            行を足した記録. models は外さなかったモデル
 
         Raises
         ----------
@@ -1301,8 +1301,8 @@ class Items:
             names.append(text(mapping(found).get("name")) or "")
         if not told:
             return Unaddable(worded(OLD_PROVIDER, unit))
-        # 400 の文は, 何が合わないかを人に伝える文. ただし, 失敗したのにフォルダがあると
-        # きは, 使う人に直せることが無い
+        # 400 の文は何が合わないかを人に伝える文. ただし, 失敗したのにフォルダがあると
+        # きは使う人に直せることが無い
         if place.exists():
             return unfinished
         model = named_model(str(detail), names, models)

@@ -633,7 +633,7 @@ def test_unclear_goes_on(answers: Reading) -> None:
     told = answers.seen(problem, "describe")
     assert (told["undecided"], told["improved"]) == (None, False)
     assert told["draft"]["answer"].startswith(
-        "どちらが良いかは、まだ分かりません"
+        "どちらが良いかはまだ分かりません"
     )
     done = answers.settle(problem, told, kind="describe")
     question = done["theme"]["questions"][1]
