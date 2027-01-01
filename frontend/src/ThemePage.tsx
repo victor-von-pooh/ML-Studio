@@ -1468,7 +1468,7 @@ function Ready({
     if (!hasNoProblem(now)) setFailure({ text: KEPT, detail: null, at: DELETING })
     return CHANGED
   }
-  // 次にすることは1 つの問いにだけ出す
+  // 次にすることは 1 つの問いにだけ出す
   const main = mainQuestionOf(theme)
   return (
     <>

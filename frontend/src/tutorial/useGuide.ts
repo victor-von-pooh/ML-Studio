@@ -413,7 +413,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
     // 画面 (URL) が替わったときも, ダイアログの開閉と同じく次に指す所までカーソルを隠す. 新しい画面を描き終わるのを
     // 待たずに, 替わったらすぐ隠す (描く間はタイマーが遅れるので, タイマーで見るとカーソルが押した所に残るため).
-    // 替わったことはNavigation API のイベント (currententrychange) と, 押した直後に URL を見ることで, すぐ
+    // 替わったことは Navigation API のイベント (currententrychange) と, 押した直後に URL を見ることで, すぐ
     // 分かる. イベントの無いブラウザでは, 次のタイマーで見る
     let hiddenPath = document.location?.pathname ?? ''
     const hideOnUrl = () => {
