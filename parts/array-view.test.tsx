@@ -80,7 +80,7 @@ function pixel(data: Uint8ClampedArray, index: number): number[] {
   return Array.from(data.slice(index * 4, index * 4 + 4))
 }
 
-test('値の範囲は, バックエンドの min と max を使い, 無ければ見せている値から求める', () => {
+test('値の範囲はバックエンドの min と max を使い, 無ければ見せている値から求める', () => {
   expect(dataRange(grid([[1, 2]], { min: -5, max: 9 }))).toEqual({ min: -5, max: 9 })
   expect(dataRange(grid([[1, 4]], { min: null, max: null }))).toEqual({ min: 1, max: 4 })
   const missing = grid([[1, 2]], { min: null, max: null, values: [[null, null]] })
@@ -109,7 +109,7 @@ test('同じ group の図は色の範囲を合わせ, group の無い図は自�
   ])
 })
 
-test('濃淡の色は, 小さい値を薄く大きい値を濃く塗る (ダークは逆). 値の無い位置は透明', () => {
+test('濃淡の色は小さい値を薄く大きい値を濃く塗る (ダークは逆). 値の無い位置は透明', () => {
   const rows = [[0, 5, 10, null]]
   const light = colorize(rows, { min: 0, max: 10 }, 'values', false)
   expect(pixel(light, 0)).toEqual([0xcc, 0xe3, 0xfd, 255])
@@ -121,7 +121,7 @@ test('濃淡の色は, 小さい値を薄く大きい値を濃く塗る (ダー�
   expect(pixel(dark, 2)).toEqual([0xcc, 0xe3, 0xfd, 255])
 })
 
-test('差の色は, 0 が灰, 負が青, 正が赤になる', () => {
+test('差の色は 0 が灰, 負が青, 正が赤になる', () => {
   const rows = [[-3, 0, 3]]
   const data = colorize(rows, symmetricRange({ min: -3, max: 3 }), 'diff', false)
   expect(pixel(data, 1)).toEqual([0xef, 0xef, 0xef, 255])
@@ -147,10 +147,10 @@ test('軸の目盛りは元の番号 (表示の位置 × 間引きの幅) を付
   expect(axisTicks(1, 1)).toHaveLength(1)
 })
 
-test('間引きの幅は, 長い辺の表示と元の長さから求める', () => {
+test('間引きの幅は長い辺の表示と元の長さから求める', () => {
   expect(thinStride([128, 256], [512, 1024])).toBe(4)
   expect(thinStride([32, 32], [32, 32])).toBe(1)
-  // 短い辺で求めた幅は, 長い辺の幅を超えない
+  // 短い辺で求めた幅は長い辺の幅を超えない
   expect(thinStride([3, 250], [9, 1000])).toBe(4)
   expect(thinStride([250], [1000])).toBe(4)
 })
@@ -250,7 +250,7 @@ test('ポインターを置いた位置の値を読める', () => {
   expect(screen.getByRole('status')).toHaveTextContent('矢印キーで')
 })
 
-test('間引いた配列は, 間引いたことを伝え, 位置を元の番号の付近で読む', () => {
+test('間引いた配列は間引いたことを伝え, 位置を元の番号の付近で読む', () => {
   const data = grid(
     [
       [1, 2],
@@ -340,7 +340,7 @@ test('ダークモードの切り替えに合わせて描き直す', async () =>
   expect(pixel(painted[painted.length - 1]!, 0)).toEqual([0x0e, 0x3d, 0x7e, 255])
 })
 
-test('並べた図は, 同じ group なら同じ色の範囲で塗り, 差は 0 を中心にする', () => {
+test('並べた図は同じ group なら同じ色の範囲で塗り, 差は 0 を中心にする', () => {
   render(
     <ArrayCompare
       label="入力と結果"
