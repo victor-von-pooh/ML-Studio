@@ -124,7 +124,7 @@ describe('問題のページの応答を読む', () => {
     expect(view?.experiments?.[0]?.path).toBeNull()
     expect(view?.results?.items[0]).toMatchObject({
       chained: true,
-      // 段をつないだ結果は, 最終の答えを決める段の答えを出す
+      // 段をつないだ結果は最終の答えを決める段の答えを出す
       answerPart: '傘',
       decided: '持っていく',
       verdict: { level: null, reason: '判定できません' },
@@ -219,7 +219,7 @@ describe('問題のページの応答を読む', () => {
     })
   })
 
-  it('色を持たない前の API の要約は, 当てになるを緑, 当てにならないを赤, 他を灰にする', () => {
+  it('色を持たない前の API の要約は当てになるを緑, 当てにならないを赤, 他を灰にする', () => {
     const levels = ['reliable', 'unreliable', 'unknown'].map(
       (verdict) =>
         read({
@@ -546,7 +546,7 @@ describe('答えを確定してから次の問いへ進むまで', () => {
     })
   })
 
-  it('答えた後は, 見直し, 次の問い, 次の問いの問題作りのうち, 残っている 1 つを出す', () => {
+  it('答えた後は見直し, 次の問い, 次の問いの問題作りのうち, 残っている 1 つを出す', () => {
     const infer = mark('done', '', next('/results/r'))
     const answered = { ...link, answered: true, review: false, next: null }
     expect(stepOf(infer, { ...answered, answered: false })).toMatchObject({ answered: false })
@@ -623,7 +623,7 @@ describe('答えを確定してから次の問いへ進むまで', () => {
     expect(stepOf(done, borrows)).toEqual(stepOf(done, link))
     expect(stepOf(done, borrows)).toMatchObject({ answered: false })
     expect(stepOf(mark('stale'), borrows)).toBeNull()
-    // 答えた後は, 段階が残っていても, 次の問いへ進むことか見直しを出す
+    // 答えた後は段階が残っていても, 次の問いへ進むことか見直しを出す
     const answered = { ...borrows, answered: true, review: false, next: null }
     expect(stepOf(mark('none'), answered, mark('none'))).toMatchObject({
       answered: true,
@@ -651,7 +651,7 @@ describe('答えを確定してから次の問いへ進むまで', () => {
     expect(isBorrowing(view([{ id: 'r', path: '/results/r' }]))).toBe(false)
   })
 
-  it('テーマの値が無い応答と, 形の違う応答は, テーマに付いていないものとして読む', () => {
+  it('テーマの値が無い応答と, 形の違う応答はテーマに付いていないものとして読む', () => {
     for (const theme of [undefined, null, 'x', { goal: '売り切れ' }, { id: 'a', order: '1' }])
       expect(read({ id: '111111111111', theme })!.theme).toBeNull()
   })
@@ -820,7 +820,7 @@ describe('段に分けた問題の推論の前提の不足', () => {
     expect(isInferWaiting(parted(part({ train: mark('none') }), part()))).toBe(false)
   })
 
-  it('段に分けていない段階の未着手の文は, 戻る段階の名前から作る', () => {
+  it('段に分けていない段階の未着手の文は戻る段階の名前から作る', () => {
     const view = parted(part(), part())
     expect(waitingSummary('data', { ...view.progress!.problem!, back: 'problem' }, false)).toBe(
       '問題の設定の段階が済むと始められます。',
@@ -873,7 +873,7 @@ describe('次にすることの段の名前と読み上げの名前', () => {
     expect(stepButtonName(step, parts)).toBe(
       '2 段目「傘」で、データの分析の段階を開いて、データセットを書き出す',
     )
-    // 段階を開くだけの既定の文は, 段階の名前を重ねない
+    // 段階を開くだけの既定の文は段階の名前を重ねない
     const opens = { ...step, label: 'データの分析を開く', opens: true }
     expect(stepButtonName(opens, parts)).toBe('2 段目「傘」で、データの分析を開く')
   })
@@ -888,7 +888,7 @@ describe('次にすることの段の名前と読み上げの名前', () => {
 })
 
 describe('stageProgressOf', () => {
-  it('段が 1 つの問題は, 段を選ばない進みをそのまま使う', () => {
+  it('段が 1 つの問題は段を選ばない進みをそのまま使う', () => {
     const view = read({
       id: '222222222222',
       name: '解約',
@@ -904,7 +904,7 @@ describe('stageProgressOf', () => {
     expect(stageProgressOf(view, null).data?.state).toBe('stale')
   })
 
-  it('段に分けた問題は, 選んだ段の 4 つの段階に推論の段階を足す', () => {
+  it('段に分けた問題は選んだ段の 4 つの段階に推論の段階を足す', () => {
     const view = parted(part({ data: mark('stale') }), part({ model: mark('none') }), DONE)
     const first = stageProgressOf(view, '1 段目')
     expect(first.data?.state).toBe('stale')

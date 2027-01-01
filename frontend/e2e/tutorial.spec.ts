@@ -9,7 +9,7 @@ import { ITEMS, writeWeather } from './weather.ts'
 
 // チュートリアルの欄の手順の名前を, 問題の設定の段階の画面から探す.
 // 傘の課題を手順の順に作り, 名前の出る場面を開くたびに画面の文字を集める.
-// 確かめるのは, 2 章の「読み方を決める」の手順, 3 章, 付録, 6 章の「読み方を変える」の手順の名前.
+// 確かめるのは 2 章の「読み方を決める」の手順, 3 章, 付録, 6 章の「読み方を変える」の手順の名前.
 // 4 章から 6 章の他の名前は journey.spec.ts が確かめる
 
 /**
@@ -130,7 +130,7 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
       .fill(short)
   await shape.getByRole('button', { name: '作る列を足す' }).click()
   const rule = shape.getByRole('group', { name: '1 番目の作る列' })
-  // 欄の名前は, 名前の表を読み終えてから画面に出る
+  // 欄の名前は名前の表を読み終えてから画面に出る
   await expect(rule.getByLabel('作る列の名前')).toBeVisible(STAGE_SHOWN)
   await words.look(page)
   await rule.getByLabel('作る列の名前').fill('umbrella')
@@ -164,7 +164,7 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
   await openFold(page, /^調整する/)
   await page.getByRole('textbox', { name: '足す段の名前' }).fill('傘')
   await page.getByRole('button', { name: '段を足す', exact: true }).click()
-  // 型のカードが画面に並ぶのは, まだ何も答えていない 2 段目だけ (1 段目は役割に答えたのでたたまれている).
+  // 型のカードが画面に並ぶのはまだ何も答えていない 2 段目だけ (1 段目は役割に答えたのでたたまれている).
   // 段が足されたことだけを見て集めると, カードが出る前の画面を読むことがある
   await expect(page.getByRole('list', { name: '型の並び', exact: true })).toBeVisible(STAGE_SHOWN)
   await words.look(page)

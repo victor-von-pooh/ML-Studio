@@ -68,7 +68,7 @@ test('前の段階を作り直すと, 後ろの済みの段階を古いかもし
   })
   expect(answered.ok(), await answered.text()).toBe(true)
   await page.goto(`/problem/problems/${encodeURIComponent(opened)}?project=${opened}`)
-  // 書き出し直す前は, 問題の設定の段階とデータの分析の段階が古く, モデルの作成・選定の段階が薄く出る
+  // 書き出し直す前は問題の設定の段階とデータの分析の段階が古く, モデルの作成・選定の段階が薄く出る
   await expectMarks(page, ['stale', 'stale', 'done', 'none', 'waiting'], '問題の設定')
 
   // 5. 書き出し直すと, 問題の設定の段階は済みに戻る. データの分析の段階は古いまま残る.

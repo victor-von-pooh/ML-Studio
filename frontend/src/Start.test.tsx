@@ -35,7 +35,7 @@ describe('問いから始める画面', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]!.body).toEqual({
       goal: '売り切れを減らす',
-      // 書かなくても進められる欄は, 書いていないものとして送る
+      // 書かなくても進められる欄は書いていないものとして送る
       scope: null,
       question: { text, kind: 'describe', line: null, margin: null, compare: [] },
     })
@@ -63,7 +63,7 @@ describe('問いから始める画面', () => {
     open()
     expect(box('目指すこと')).toHaveValue('売り切れを減らす')
     expect(box('使う範囲')).toHaveValue('全店の発注')
-    // 壊れた書きかけは, 空の欄から始める
+    // 壊れた書きかけは空の欄から始める
     cleanup()
     localStorage.setItem(KEY, '{')
     open()
@@ -92,7 +92,7 @@ describe('問いから始める画面', () => {
     expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).not.toHaveProperty('unsure')
   })
 
-  it('返事が届かなかった後は, もう始められていれば 2 つ目を作らずに続きを開く', async () => {
+  it('返事が届かなかった後はもう始められていれば 2 つ目を作らずに続きを開く', async () => {
     const { sent, onStarted } = open({
       'POST /themes': [Promise.reject<Answer>(new TypeError('Failed to fetch'))],
       'GET /themes': [

@@ -35,7 +35,7 @@ async function chooseModel(page: Page) {
   const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
   await solve(page, opened, name, projectDir, made, /役割に合う雛形 mlp を開きました/, false)
 
-  // 2 つ目は, エポック数と学習率を上げてよく学習させる
+  // 2 つ目はエポック数と学習率を上げてよく学習させる
   const projects = (await (await page.request.get('/api/train/projects')).json()) as {
     id: string
     path: string
@@ -61,7 +61,7 @@ async function chooseModel(page: Page) {
   const answer = page.getByRole('textbox', { name: '分かったこと' })
   await expect(answer).toHaveValue(/を選びます。/, { timeout: 60_000 })
 
-  // 「選んだモデルをそのまま使う」は, 初めから選んである
+  // 「選んだモデルをそのまま使う」は初めから選んである
   const question = `選んだモデルを使ってよいか ${opened}`
   await page.getByRole('textbox', { name: '次の問い' }).fill(question)
   await expect(page.getByRole('radio', { name: '選んだモデルをそのまま使う' })).toBeChecked()

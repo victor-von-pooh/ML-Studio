@@ -124,7 +124,7 @@ describe('動いている段階の印', () => {
   it('detail の文でなく running の印で見分ける', () => {
     const step = homeStepOf(single({ train: mark('running', '') }))
     expect(step.text).toBe('学習・評価が動いています。')
-    // 段階を開くだけの既定は, 理由の文が「…が動いています。」で始まっても動いているとみなさない
+    // 段階を開くだけの既定は理由の文が「…が動いています。」で始まっても動いているとみなさない
     expect(
       homeStepOf(single({ model: mark('stale', 'モデルの作成・選定が動いています。') })).text,
     ).toBe('モデルの作成・選定を開く')
@@ -158,7 +158,7 @@ describe('同じテーマの問題', () => {
       theme: { id: 'aaaaaaaaaaaa', goal: '売り切れを減らす', order, answered: true, ...changed },
     })
 
-  it('答えた問題の行は, 次の問いの文を付けずに短く出す', () => {
+  it('答えた問題の行は次の問いの文を付けずに短く出す', () => {
     const next = { question: 'q', text: '長い問いの文', problem: '222222222222' }
     // 次の問いの問題がもうあれば, することはその問題の行に出る
     expect(homeStepOf(themed('111111111111', 1, { next })).text).toBe('答えを確定しました。')
@@ -167,10 +167,10 @@ describe('同じテーマの問題', () => {
     )
     expect(homeStepOf(themed('111111111111', 1)).text).toBe('次の問いへ進む')
     expect(homeStepOf(themed('111111111111', 1, { review: true })).text).toBe('答えを見直す')
-    // 答えた後に新しい結果が出た問いは, 次の問いがあっても見直しを勧める
+    // 答えた後に新しい結果が出た問いは次の問いがあっても見直しを勧める
     const renewed = { renewed: true, decidable: true }
     expect(homeStepOf(themed('111111111111', 1, { ...renewed, next })).text).toBe('答えを見直す')
-    // 新しい結果では確定し直せない問いは, 問題のページと同じに, 見直しを勧めない
+    // 新しい結果では確定し直せない問いは問題のページと同じに, 見直しを勧めない
     const held = { review: true, renewed: true, decidable: false }
     expect(homeStepOf(themed('111111111111', 1, { ...held, next })).text).toBe(
       '答えを確定しました。',

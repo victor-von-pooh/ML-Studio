@@ -532,7 +532,7 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
     path.dirname(file),
   )
   expect(bundles, '学習の実験に推論パッケージがありません').toHaveLength(1)
-  // 推論パッケージの戻し方は, レシピの戻し方に合う. 1 語ずつ生成するモデルは生成の手順 (greedy) を持ち,
+  // 推論パッケージの戻し方はレシピの戻し方に合う. 1 語ずつ生成するモデルは生成の手順 (greedy) を持ち,
   // 出力に空白の番号を持たない. CTC のモデルは生成の手順を持たず, 出力の空白の番号で刻みごとの番号を
   // 縮めてから文にする
   const manifest = readFileSync(path.join(bundles[0], 'inference.yaml'), 'utf-8')

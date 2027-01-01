@@ -101,7 +101,7 @@ test('モデルの層ごとに声の高さを測り, 使う層を選んで, 答�
   await page.getByRole('textbox', { name: '目指すこと' }).fill(goal)
   await page
     .getByRole('textbox', { name: '最初の問い' })
-    .fill('声の高さは、公開の音声のモデルのどの層に残っているか')
+    .fill('声の高さは公開の音声のモデルのどの層に残っているか')
   await page.getByRole('button', { name: 'この問いで始める' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(goal)
   const theme = page.url()
@@ -182,11 +182,11 @@ test('モデルの層ごとに声の高さを測り, 使う層を選んで, 答�
   await items.first().getByRole('button', { name: 'この層を答えに入れる' }).click()
   await expect(items.first().getByText(`${layer} を選んだ表が、答えに入っています。`)).toBeFocused()
 
-  // 7. 選んだ層と書いた文は, 画面を読み直しても残る
+  // 7. 選んだ層と書いた文は画面を読み直しても残る
   const known = page.getByRole('textbox', { name: '分かったこと' })
-  await known.fill('声の高さは、途中の層に残っていた。')
+  await known.fill('声の高さは途中の層に残っていた。')
   await page.reload()
-  await expect(known).toHaveValue('声の高さは、途中の層に残っていた。', STAGE_SHOWN)
+  await expect(known).toHaveValue('声の高さは途中の層に残っていた。', STAGE_SHOWN)
   await expect(items.first()).toContainText(`${layer} を選んだ表が、答えに入っています。`)
 
   // 8. ほかの画面で測定が消されていると確定できず, 測った所へ戻れる
@@ -219,7 +219,7 @@ test('モデルの層ごとに声の高さを測り, 使う層を選んで, 答�
 
   // 10. 確定した答えに, 層ごとの値と, 選んだ層が残る
   await expect(page.getByRole('form', { name: 'この問いの答え' })).toHaveCount(0)
-  await expect(question).toContainText('声の高さは、途中の層に残っていた。')
+  await expect(question).toContainText('声の高さは途中の層に残っていた。')
   const table = question.getByRole('table', { name: /層ごとに「声の高さ」を読み取ったとき/ })
   for (let at = 0; at < count; at += 1)
     await expect(table.getByRole('rowheader', { name: `層 ${at}`, exact: true })).toHaveCount(1)

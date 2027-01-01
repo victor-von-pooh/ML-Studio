@@ -51,7 +51,7 @@ const learnedFrom = (projectDir: string) =>
     .sort()
 
 /**
- * 書き出した問題を, データの分析の段階を開いた所から, 学習したモデルの結論の画面まで進める. again は, 前の
+ * 書き出した問題を, データの分析の段階を開いた所から, 学習したモデルの結論の画面まで進める. again は前の
  * 問題からクラスの名前とモデルの定義を引き継いだ問題か
  */
 async function solve(page: Page, id: string, name: string, projectDir: string, again: boolean) {
@@ -205,7 +205,7 @@ test('画像の塗り分けで次の問いへ進み, 前のモデルと同じ画
   // (違うときに画像の中身を並べないように, 一致したかだけを見る)
   expect(learnedFrom(nextDir).join() === given.join()).toBe(true)
 
-  // 5. 2 つのモデルを, 同じ画像と同じクラスで比べる. 前のモデルの値は, 1 つ目の問いに答えたときと同じ
+  // 5. 2 つのモデルを, 同じ画像と同じクラスで比べる. 前のモデルの値は 1 つ目の問いに答えたときと同じ
   await page.goto(`/themes/next?project=${next}`)
   await expect(headline).toContainText('前のモデル', { timeout: 60_000 })
   await expect(headline).toContainText('「四角」の IoU')

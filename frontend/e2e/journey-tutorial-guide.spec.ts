@@ -120,7 +120,7 @@ test.afterEach(() => rmSync(HOLD, { force: true }))
 /**
  * 3 章で書き出した段ごとの学習のプロジェクトに, 学習の環境として ML-Studio の Python を置き, 既定で使う差分
  * (configs/experiment/train.yaml) でエポック数を 1 にする. 4 章の案内は学習・評価の段階へ移ってから学習を開始
- * するまでを 1 つの手順で流し, 使う人が欄を書き替える間が無いため. 学習を起動する画面は, 既定でこの差分を使う
+ * するまでを 1 つの手順で流し, 使う人が欄を書き替える間が無いため. 学習を起動する画面は既定でこの差分を使う
  */
 async function prepareTraining(page: Page, made: string): Promise<void> {
   const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(made)}/owned`)
@@ -144,7 +144,7 @@ interface Ask {
 
 /**
  * 案内が使う人に任せている所が asks の中にあれば, 使う人として済ませ, 吹き出しが次の文に替わるまで待つ (待つ
- * 上限は wait). 任せる文は, 押した後も保存や書き出しの返事が届いて案内が次の文を出すまで残るので, 替わる前に
+ * 上限は wait). 任せる文は押した後も保存や書き出しの返事が届いて案内が次の文を出すまで残るので, 替わる前に
  * 次を見ると, もう閉じたダイアログのボタンをもう一度押そうとする. ダイアログが閉じるときは吹き出しが一瞬消えて
  * 同じ文で出直すので, 文が見えなくなったことでなく, 出ている吹き出しにその文が無いことを見る. 済ませたら真を返す
  */
@@ -235,7 +235,7 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
     await expect(rows.nth(step.panelStep!)).toHaveAttribute('aria-current', 'step')
     if (trains) {
       // 学習を待つ間は, 吹き出しに待っていることと「案内をやめる」を出し, 「次へ」は出さない. 学習を起動する
-      // 画面は, 環境の確認と設定の読み込みが済むまで「学習を開始」を押せないので, 長めに待つ
+      // 画面は環境の確認と設定の読み込みが済むまで「学習を開始」を押せないので, 長めに待つ
       await overwriteUntil(page, bubble, bubble.getByText(TRAINING_TEXTS.at(-1)!), TRAINED)
       await expect(bubble.getByRole('button', { name: '案内をやめる' })).toBeVisible()
       await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
@@ -245,7 +245,7 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
     } else await overwriteUntil(page, bubble, next)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
     await expect(bubble).toContainText(step.lines.at(-1)!)
-    // 判定のカードを読む手順は, カードを光らせたまま止まる
+    // 判定のカードを読む手順はカードを光らせたまま止まる
     if (step.lines.includes('判定のカードを読みます。')) {
       await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
       await snap(page, `verdict-${index}`)
@@ -386,7 +386,7 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
         '結果の画面が開いた後',
       )
     if (index === 3) {
-      // 結論と理由を読む手順は, 読む所 (最後は理由の欄の頭の損の 1 行) を光らせたまま止まる
+      // 結論と理由を読む手順は読む所 (最後は理由の欄の頭の損の 1 行) を光らせたまま止まる
       await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
       await snap(page, `result-${index}`)
     }
@@ -481,7 +481,7 @@ async function runChapter6(page: Page, file: string, made: string): Promise<void
     await expect(next).toBeVisible(TRAINED)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
     await expect(bubble).toContainText(step.lines.at(-1)!)
-    // 「次へ」を待つ間は, 次の手順で最初に押す所を光らせて止まる. 判定のカードと比べの表を読む手順は, 読む所を
+    // 「次へ」を待つ間は, 次の手順で最初に押す所を光らせて止まる. 判定のカードと比べの表を読む手順は読む所を
     // 光らせたまま止まる
     if (index === 0)
       await expectSpotlight(

@@ -26,7 +26,7 @@ for name in ml_quest.EXAMPLES:
     for item in ml_quest.questions(problem):
         if item["id"] in wanted:
             found[item["id"]] = item["title"]
-        # 選択肢の名前は, 問いの識別子と値をつないだ鍵で持つ
+        # 選択肢の名前は問いの識別子と値をつないだ鍵で持つ
         if item["id"] in CHOICES:
             for choice in item["choices"]:
                 found[item["id"] + ":" + choice["value"]] = choice["label"]

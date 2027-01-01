@@ -201,7 +201,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   resetScreenNames()
   resetStudioVersion()
-  // 画面の案内の待ちを 0 にする目印は, テストが途中で落ちても後のテストに残さない
+  // 画面の案内の待ちを 0 にする目印はテストが途中で落ちても後のテストに残さない
   delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
 })
 
@@ -230,7 +230,7 @@ async function renderShell() {
 }
 
 describe('段に分けた問題', () => {
-  it('既定の名前の段は, 段の欄で番号を 2 つ並べない', async () => {
+  it('既定の名前の段は段の欄で番号を 2 つ並べない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['1 段目', '傘'] }])
     studio.byId['111111111111'] = { status: 200, body: partedOverview() }
     window.history.replaceState(null, '', '/data?project=111111111111')
@@ -245,7 +245,7 @@ describe('段に分けた問題', () => {
     expect(select).toHaveValue('1 段目')
   })
 
-  it('問題の欄と段の欄は, 選んでいる名前の全体を title に持つ', async () => {
+  it('問題の欄と段の欄は選んでいる名前の全体を title に持つ', async () => {
     mockProblems([
       { id: '111111111111', name: '3 日後に折り畳み傘を持っていくか', parts: ['1 段目', '傘'] },
     ])
@@ -345,7 +345,7 @@ describe('段に分けた問題', () => {
     expect(urlPart()).toBe('天気')
   })
 
-  it('段階の並び, 問題のページ, 次にすることのリンクは, 新しいタブでも同じ段で開くよう URL に段を入れる', async () => {
+  it('段階の並び, 問題のページ, 次にすることのリンクは新しいタブでも同じ段で開くよう URL に段を入れる', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.byId['111111111111'] = { status: 200, body: partedOverview() }
     window.history.replaceState(null, '', `/train?project=111111111111&${WEATHER}`)
@@ -404,7 +404,7 @@ describe('段に分けた問題', () => {
     )
     const entries = window.history.length
     await renderShell()
-    // 消した段の名前は, 次にすることの段 (2 段目) に, 履歴を増やさずに置き換える
+    // 消した段の名前は次にすることの段 (2 段目) に, 履歴を増やさずに置き換える
     await waitFor(() => expect(urlPart()).toBe('傘が要るか'))
     expect(window.location.pathname).toBe('/data')
     expect(window.history.length).toBe(entries)
@@ -446,7 +446,7 @@ describe('段に分けた問題', () => {
     fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
       target: { value: '333333333333' },
     })
-    // 前の問題の段の名前は, 次の問題に持ち込まない
+    // 前の問題の段の名前は次の問題に持ち込まない
     expect(urlPart()).not.toBe('傘が要るか')
     await waitFor(() => expect(stage.props?.project).toBe('333333333333'))
     await waitFor(() => expect(urlPart()).toBe('気温'))
@@ -751,7 +751,7 @@ describe('ML-Studio の画面', () => {
     expect(screen.queryByRole('option', { name: /ffffffffffff/ })).toBeNull()
   })
 
-  it('部品が新しく作った問題は, 一覧の読み直しより先に知らせが届いても, 読み直した後で採る', async () => {
+  it('部品が新しく作った問題は一覧の読み直しより先に知らせが届いても, 読み直した後で採る', async () => {
     localStorage.setItem('studio-project', '111111111111')
     const fetchMock = mockProblems(
       [{ id: '111111111111', name: '需要' }],
@@ -776,7 +776,7 @@ describe('ML-Studio の画面', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
-  it('部品が新しく作った問題は, 一覧の読み直しが終わる前に欄に出して選ぶ', async () => {
+  it('部品が新しく作った問題は一覧の読み直しが終わる前に欄に出して選ぶ', async () => {
     localStorage.setItem('studio-project', '111111111111')
     let calls = 0
     stubFetch(async () => {
@@ -1056,7 +1056,7 @@ describe('ML-Studio の画面', () => {
       const current = screen.getByTestId('stage-current-state')
       expect(current).toHaveTextContent('済み')
       expect(current).toHaveAttribute('aria-hidden', 'true')
-      // 段階の並びの進みは, 次にすることのバーと同じ問題の値から出す
+      // 段階の並びの進みは次にすることのバーと同じ問題の値から出す
       expect(studio.urls).toContain('/api/studio/problems/111111111111')
       expect(progress.urls).toEqual([])
     })
@@ -1111,7 +1111,7 @@ describe('ML-Studio の画面', () => {
       expect(model).toHaveAccessibleDescription(
         '定義を保存しました 前の段階を作り直すと、この後の段階も古くなることがあります。',
       )
-      // ホバーの title は, 理由の後ろに古いかもしれないことを足す
+      // ホバーの title は理由の後ろに古いかもしれないことを足す
       expect(model).toHaveAttribute(
         'title',
         '定義を保存しました前の段階を作り直すと、この後の段階も古くなることがあります。',
@@ -1265,7 +1265,7 @@ describe('ML-Studio の画面', () => {
       )
     })
 
-    it('遅れて返った前の問題の進みは, 選び直した後の問題の状態の表示にしない', async () => {
+    it('遅れて返った前の問題の進みは選び直した後の問題の状態の表示にしない', async () => {
       localStorage.setItem('studio-project', '111111111111')
       let release = () => {}
       progress.hold['111111111111'] = new Promise<void>((resolve) => {
@@ -1435,7 +1435,7 @@ describe('ML-Studio の画面', () => {
         expect(within(model).getByText('モデルの作成・選定')).toHaveClass('max-sm:sr-only')
       })
 
-      it('別の段階の next は, どの段階でするかを理由の前に出す', async () => {
+      it('別の段階の next はどの段階でするかを理由の前に出す', async () => {
         localStorage.setItem('studio-project', '111111111111')
         reply({ problem: ['done', ''], data: ['done', ''], train: ['blocked', ''] })
         progress.replies['model'] = {
@@ -2110,7 +2110,7 @@ describe('チュートリアルの欄', () => {
     ).toHaveAttribute('target', '_blank')
   })
 
-  it('壊れた値と範囲の外の章は, 閉じた最初の章か端の章にする', async () => {
+  it('壊れた値と範囲の外の章は閉じた最初の章か端の章にする', async () => {
     mockProblems([])
     localStorage.setItem('studio-tutorial', '{')
     const { unmount } = render(<Shell />)
@@ -2122,7 +2122,7 @@ describe('チュートリアルの欄', () => {
     expect(within(panel()).getByText('付録')).toBeInTheDocument()
   })
 
-  it('「この画面を開く」は, 章の段階と段 (段の順) を開く', async () => {
+  it('「この画面を開く」は章の段階と段 (段の順) を開く', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     // 2 段目を開いている所から, 1 段目のデータの分析でする章 (4. 分析から学習まで) を開く
     window.history.replaceState(null, '', `/problem?project=111111111111&${UMBRELLA}`)
@@ -2397,7 +2397,7 @@ describe('問題のページ', () => {
     expect(screen.queryByText('持っていく')).toBeNull()
     expect(within(results).getByText('判定が赤のため、結論は出していません。')).toBeInTheDocument()
     expect(within(results).getByText('学習の評価: 失敗')).toBeInTheDocument()
-    // 次にすることのすぐ下の最新の結果は, 推論の結果が失敗なので赤の枠と当てにできないことを出す
+    // 次にすることのすぐ下の最新の結果は推論の結果が失敗なので赤の枠と当てにできないことを出す
     const latest = screen.getByRole('region', { name: '最新の結果' })
     expect(latest).toHaveAttribute('data-failed', 'true')
     expect(latest).toHaveTextContent('この結論は当てにできません。')
@@ -2405,7 +2405,7 @@ describe('問題のページ', () => {
     expect(within(latest).getByText('実験 (1 段目「天気」)')).toBeInTheDocument()
     expect(next.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    // 次にすることのボタンは, 読み上げの名前に段の名前を入れ, 行き先の段を URL に入れて段階の中の
+    // 次にすることのボタンは読み上げの名前に段の名前を入れ, 行き先の段を URL に入れて段階の中の
     // 行き先を開く
     const button = within(next).getByRole('link', {
       name: '2 段目「傘が要るか」で、データの分析の段階を開いて、データセットを書き出す',
@@ -2456,7 +2456,7 @@ describe('問題のページ', () => {
       'data-after-stale',
       'true',
     )
-    // 問題のページを開いている間も, バーの段階の並びで推論の段階を薄く出す. 段階の並びは, 問題の
+    // 問題のページを開いている間も, バーの段階の並びで推論の段階を薄く出す. 段階の並びは問題の
     // ページが読んだ値から開いている段 (1 段目) の進みを出すので, 古い段階の後ろの学習・評価も薄く出す
     const bar = screen.getByRole('navigation', { name: '段階' })
     expect(
@@ -2553,7 +2553,7 @@ describe('問題のページ', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '傘' })).toBeInTheDocument()
   })
 
-  it('推論の結果の行は, 意思決定の後の答えと結論の画面と同じ良し悪しのラベルを出す', async () => {
+  it('推論の結果の行は意思決定の後の答えと結論の画面と同じ良し悪しのラベルを出す', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     const body = partedOverview()
     body.results.items = [
@@ -2890,7 +2890,7 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(within(bar()).queryByRole('link')).toBeNull()
   })
 
-  it('開いている段の別の段階の次にすることは, 題の頭に段の名前を付けて段を替えるとは書かない', async () => {
+  it('開いている段の別の段階の次にすることは題の頭に段の名前を付けて段を替えるとは書かない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: partedOverview() }
     window.history.replaceState(null, '', `/problem?project=111111111111&${UMBRELLA}`)
@@ -3173,7 +3173,7 @@ describe('段をまたぐ次にすることのバー', () => {
       path: '/results/cccccccccccc',
     })
     studio.reply = { status: 200, body }
-    // 段をつないだ結果は, 最終の答えを決める段 (2 段目) に合わせる
+    // 段をつないだ結果は最終の答えを決める段 (2 段目) に合わせる
     window.history.replaceState(null, '', '/infer/results/bbbbbbbbbbbb?project=111111111111')
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
@@ -3565,7 +3565,7 @@ describe('ホーム', () => {
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: false, chapter: 5 }))
     fireEvent.click(screen.getByRole('button', { name: 'チュートリアルで始める' }))
     expect(await screen.findByRole('heading', { name: /^0\. / })).toBeInTheDocument()
-    // 始めた後は, 欄の中の緑のボタンに譲り, 「チュートリアルで始める」を枠のボタンにする (緑は 1 つだけ)
+    // 始めた後は欄の中の緑のボタンに譲り, 「チュートリアルで始める」を枠のボタンにする (緑は 1 つだけ)
     expect(screen.getByRole('button', { name: 'チュートリアルで始める' })).not.toHaveClass(
       'bg-primary-bg',
     )
@@ -3691,7 +3691,7 @@ describe('ホーム', () => {
     expect(link).toHaveAccessibleDescription(/^古い段階 1 次にすること.+ 更新 /)
   })
 
-  it('ホームのチュートリアルの欄は, 問題の設定でない段階の章では問題を開くよう書き, ボタンを出さない', async () => {
+  it('ホームのチュートリアルの欄は問題の設定でない段階の章では問題を開くよう書き, ボタンを出さない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
     studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 5 }))
@@ -3748,7 +3748,7 @@ describe('ホーム', () => {
     expect(within(rows[0]!).getByTestId('home-next')).toHaveTextContent(
       '次にすること 2 段目「傘が要るか」 データの分析の段階で、データセットを書き出す',
     )
-    // 2 段目のモデルの作成・選定が古いので 1 つ (次にすることは, 段階の順で先にあるデータの分析)
+    // 2 段目のモデルの作成・選定が古いので 1 つ (次にすることは段階の順で先にあるデータの分析)
     expect(within(rows[0]!).getByTestId('home-stale')).toHaveTextContent('古い段階 1')
     // 古いの印は段階の並びと同じ三角 (色だけで伝えない)
     expect(
@@ -3978,7 +3978,7 @@ describe('答えを確定して次の問いへ進む', () => {
   const NEXT = '222222222222'
   const done = mark('done', '済みました。')
 
-  /** 推論まで済んだ問題のページの応答 (次にすることは, 最も新しい推論の結果の結論を見ること) */
+  /** 推論まで済んだ問題のページの応答 (次にすることは最も新しい推論の結果の結論を見ること) */
   const concluded = (theme: unknown = null) => ({
     ...derivedOverview('111111111111'),
     name: '需要',
@@ -4171,7 +4171,7 @@ describe('答えを確定して次の問いへ進む', () => {
 
     it('段階の画面で学習の前に知らせ, 除いたデータに替えて画面を作り直す', async () => {
       show('none')
-      // データの分析の段階は, 開いたデータの画面の URL に移っている
+      // データの分析の段階は開いたデータの画面の URL に移っている
       window.history.replaceState(null, '', `/data/sources/old?tab=recipe&project=${NEXT}`)
       render(<Shell />)
       const bar = await screen.findByTestId('held-rows')
@@ -4236,7 +4236,7 @@ describe('答えを確定して次の問いへ進む', () => {
 
     it('データを替えていなくても, ほかの評価に使う行が後から取り分けられていれば知らせる', async () => {
       const unsure =
-        '評価「客数」に使う行を見分けられません。評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
+        '評価「客数」に使う行を見分けられません。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
       show('none', false, { ...held, columns: [], replaced: false, unsure })
       window.history.replaceState(null, '', `/overview?project=${NEXT}`)
       render(<Shell />)
@@ -4247,7 +4247,7 @@ describe('答えを確定して次の問いへ進む', () => {
       )
       expect(bar).not.toHaveTextContent(/前のモデル|替えたデータ/)
       expect(screen.getByTestId('held-rows-note')).toHaveTextContent(new RegExp(`^${unsure}$`))
-      // 初めに除いた行の数は, 今のデータでも正しい
+      // 初めに除いた行の数は今のデータでも正しい
       expect(screen.getByTestId('overview-note-data')).toHaveTextContent(
         '評価に使う 360 行を除いた 2,040 行を、この問題に渡しました。',
       )
@@ -4306,7 +4306,7 @@ describe('答えを確定して次の問いへ進む', () => {
       expect(note).toHaveTextContent('1,800 件')
       expect(note.textContent).not.toContain('行')
       shown.unmount()
-      // フォルダの理由は, それだけで読める文なので, 前に何も足さない
+      // フォルダの理由はそれだけで読める文なので, 前に何も足さない
       const reason = '評価用のデータを自動では除けません。'
       show('none', false, { ...folder, rows: 0, rest_rows: 0, reason })
       window.history.replaceState(null, '', `/data?project=${NEXT}`)
@@ -4330,11 +4330,11 @@ describe('答えを確定して次の問いへ進む', () => {
     describe('この問いの評価の行は除けず, ほかの評価に使う行だけを除けるとき', () => {
       const reason = '列「calls」の値を、評価用の行に入れられません。'
       const unsure = '評価「客数」に使う行のうち 3 行を見分けられません。'
-      const ENDING = '評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
+      const ENDING = '評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
       const why = `このまま学習しても、評価用の行では正しく測れません。${reason}`
       const partly = { ...held, rows: 75, total: 175, rest_rows: 325, reason, unsure }
       /** 除いた後の, 問いの記録. 除けなかった理由が残り, 評価の行の数は消える */
-      const kept = '「需要」の評価に使う 100 行は、除けずに、この問題のデータに残っています。'
+      const kept = '「需要」の評価に使う 100 行は除けずに、この問題のデータに残っています。'
       const left = `${kept}${reason}${unsure}${ENDING}`
       const none = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: null }
       const recorded = { ...none, dropped_rows: 75, left }
@@ -4403,7 +4403,7 @@ describe('答えを確定して次の問いへ進む', () => {
         expect(count(unsure)).toBe(0)
       })
 
-      it('問題を作ったときに除けなかった理由は, データの所にだけ出す', async () => {
+      it('問題を作ったときに除けなかった理由はデータの所にだけ出す', async () => {
         show('none', false, { ...held, rows: 0, rest_rows: 0, columns: [], replaced: false })
         const body = studio.byId[NEXT]!.body as { theme: object }
         studio.byId[NEXT]!.body = { ...body, theme: { ...body.theme, passed: recorded } }
@@ -4443,7 +4443,7 @@ describe('答えを確定して次の問いへ進む', () => {
         }
       })
 
-      it('学習が済んで確かめるのをやめた後は, 渡したことと残った理由を, データの所に出す', async () => {
+      it('学習が済んで確かめるのをやめた後は渡したことと残った理由を, データの所に出す', async () => {
         show('done')
         const body = studio.byId[NEXT]!.body as { theme: object }
         studio.byId[NEXT]!.body = { ...body, theme: { ...body.theme, passed: recorded } }
@@ -4548,7 +4548,7 @@ describe('答えを確定して次の問いへ進む', () => {
   it('ほかの評価に使う行を除けなかった問題では, データの所にその理由を出す', async () => {
     mockProblems([second])
     const left =
-      '評価「客数」に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
+      '評価「客数」に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
     const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: null }
     const theme = { ...link, order: 2, next: null, passed: { ...rows, dropped_rows: null, left } }
     const body = { ...derivedOverview(NEXT), name: second.name, theme }
@@ -4661,7 +4661,7 @@ describe('答えを確定して次の問いへ進む', () => {
       await show({ used: null })
       const note = screen.getByTestId('overview-note-model')
       expect(note).toHaveTextContent(
-        'someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。',
+        'someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は問題の設定に入れました。使うかどうかは問題の設定で確かめてください。',
       )
       expect(note).not.toHaveTextContent('組みます')
     })
@@ -4678,7 +4678,7 @@ describe('答えを確定して次の問いへ進む', () => {
       expect(screen.queryByTestId('overview-note-data')).toBeNull()
     })
 
-    it('評価に使う行を除いて入れたことは, データの分析の所に出す', async () => {
+    it('評価に使う行を除いて入れたことはデータの分析の所に出す', async () => {
       const passed = {
         evaluation_rows: null,
         rest_rows: null,
@@ -4789,7 +4789,7 @@ describe('答えを確定して次の問いへ進む', () => {
     }
   })
 
-  it('まだ答えていない問題のページは, テーマの行を出さず, 最新の結果に入り口を出す', async () => {
+  it('まだ答えていない問題のページはテーマの行を出さず, 最新の結果に入り口を出す', async () => {
     mockProblems([first])
     studio.byId['111111111111'] = {
       status: 200,
@@ -4826,7 +4826,7 @@ describe('答えを確定して次の問いへ進む', () => {
       await screen.findByRole('heading', { level: 1, name: '売り切れを減らす' }),
     ).toBeInTheDocument()
     expect(here()).toBe(`/themes/${THEME}`)
-    // 始めた後は, 空の欄に戻らない
+    // 始めた後は空の欄に戻らない
     window.history.back()
     expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
     expect(here()).toBe('/')

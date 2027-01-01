@@ -274,11 +274,11 @@ function toCaution(brief: Raw | null, names: ScreenNames | null): string | null 
 
 /**
  * 結論の良し悪しを, 色とラベルにする. ラベルは名前の表の level_verdicts (キーは色) から引き, 表が無ければ
- * 色の値のまま. 黄は, バッジのすぐ後に出す理由の文の頭 (level_verdict_heads の unclear) も返す
+ * 色の値のまま. 黄はバッジのすぐ後に出す理由の文の頭 (level_verdict_heads の unclear) も返す
  *
  * @param brief - 結果の要約 (無ければ null)
  * @param names - 名前の表 (読めていなければ null)
- * @returns 結論の判定 (要約が無いか知らない値は, 色もラベルも null)
+ * @returns 結論の判定 (要約が無いか知らない値は色もラベルも null)
  */
 function toConclusion(brief: Raw | null, names: ScreenNames | null): Conclusion {
   const level = levelOf(brief)
@@ -363,7 +363,7 @@ export function begunText({ model, layer, unset, used, drafted, unused }: BegunL
   }
   const rest =
     unused === null
-      ? 'モデルの名前と層の番号は問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。'
+      ? 'モデルの名前と層の番号は問題の設定に入れました。使うかどうかは問題の設定で確かめてください。'
       : unusedText(unused)
   return `${name}を選んで始めた問題です。${rest}`
 }
@@ -474,7 +474,7 @@ function slotsOf(view: Overview): Slot[] {
   return slots
 }
 
-/** 組の戻る段階の進み (同じ段. 推論の段階は, 問題の設定なら 1 段目, 他は最後の段) */
+/** 組の戻る段階の進み (同じ段. 推論の段階は問題の設定なら 1 段目, 他は最後の段) */
 function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
   if (back === 'infer') return { part: null, stage: back, item: view.progress?.infer ?? null }
   const parts = view.partProgress
@@ -491,7 +491,7 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
 /**
  * 残っているのが方策の登録だけなら, 段階の並びは済んだことにする
  *
- * 方策の登録は, 学習した方策を実際に使うときにだけ要る. 学習を終えたら, 登録しなくても結論を確定して次の
+ * 方策の登録は学習した方策を実際に使うときにだけ要る. 学習を終えたら, 登録しなくても結論を確定して次の
  * 問いへ進めるので, 先にそちらを勧める
  */
 function withoutPolicy(step: NextStep): NextStep {
@@ -509,7 +509,7 @@ function withoutPolicy(step: NextStep): NextStep {
 /**
  * 問題のページの次にすること
  *
- * 段が 1 つの問題は, 段階の並びの次にすること (`nextStepOf`) と同じ. 段に分けた問題は, 段の順に
+ * 段が 1 つの問題は段階の並びの次にすること (`nextStepOf`) と同じ. 段に分けた問題は段の順に
  * 見て段の中は段階の順に見る. 最初の `none`, `stale`, `partial`, `blocked` の組を採り (`blocked` で戻る
  * 段階があれば同じ段の戻る段階. 文とボタンは `backStepOf`), それより前に `running` の組が
  * あれば, その段階が動いていると出す.
@@ -817,10 +817,10 @@ export function isInferWaiting(view: Overview): boolean {
 
 /**
  * 古い段階より後ろの済みの段階として薄く出すか. 段階の並びと
- * 問題のページの進み具合は, この関数だけで決める
+ * 問題のページの進み具合はこの関数だけで決める
  *
  * 5 つの段階の進捗で, 前に古い段階がある済みの段階なら真 (`isAfterStale`). 段に分けた問題の
- * 推論の段階は, どの段に古い段階があっても真 (推論はどの段の学習からも作るため)
+ * 推論の段階はどの段に古い段階があっても真 (推論はどの段の学習からも作るため)
  *
  * @param progress - 5 つの段階の進捗 (段階の並びは開いている段, 問題のページは段のカードの段.
  *   段ごとの 4 つの段階は推論の段階を null にして渡す)
@@ -934,7 +934,7 @@ export const RESULT_MARK_LABELS: Record<ResultMark, string> = {
 
 /**
  * 最新の結果の欄に出す実験を選ぶ. 段ごとの先頭 (段ごとに最も新しいもの) のうち, 起動の時刻が
- * 最も新しいものを採る. 時刻が読めない実験は, 読める実験より古いものとして扱う
+ * 最も新しいものを採る. 時刻が読めない実験は読める実験より古いものとして扱う
  *
  * @param groups - 段ごとの実験 (読めなければ null)
  * @returns 実験とその段の名前 (実験が無ければ null)
@@ -1057,7 +1057,7 @@ export function useOverview(project: string): [OverviewLoad, () => void] {
  *
  * 問題の値 (`GET /api/studio/problems/{識別子}`) が持つ進みから組む. 段階の進みの API を別に読まない
  * (段階を移ったときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため). 段に分けた問題は,
- * 選んだ段の 4 つの段階の進みに, 段を選ばない推論の段階の進みを足す. 段が 1 つの問題は, 段を選ばない
+ * 選んだ段の 4 つの段階の進みに, 段を選ばない推論の段階の進みを足す. 段が 1 つの問題は段を選ばない
  * 進みをそのまま使う. まだ読めていない問題と, 読めない問題は全て null (目印を出さない)
  *
  * @param view - 問題の値 (まだ読めていなければ null)

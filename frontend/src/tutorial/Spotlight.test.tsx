@@ -190,7 +190,7 @@ describe('画面の案内の吹き出し', () => {
     it('移す先の所がスクロールで動いている間は, フェードアウトを終えても止まるまで移さない', () => {
       vi.useFakeTimers()
       const first = boxed(100, 40)
-      // 次の所は, 文が替わってからフェードの長さより 300ms 長くスクロールで動き続ける
+      // 次の所は文が替わってからフェードの長さより 300ms 長くスクロールで動き続ける
       let start = 0
       const second = document.createElement('button')
       second.getBoundingClientRect = () => {
@@ -402,7 +402,7 @@ describe('画面の案内の吹き出し', () => {
       const first = boxed(100, 40)
       let start = 0
       const second = document.createElement('button')
-      // 次の所は, 文が替わってからフェードの長さより 300ms 長くスクロールで動き続ける
+      // 次の所は文が替わってからフェードの長さより 300ms 長くスクロールで動き続ける
       second.getBoundingClientRect = () => {
         const moved = start === 0 ? 0 : Math.min(Date.now() - start, GUIDE_TIMING.fade + 300)
         return DOMRect.fromRect({ x: 40, y: 600 - moved / 2, width: 80, height: 30 })
@@ -648,7 +648,7 @@ describe('画面の案内の吹き出し', () => {
       }
     })
 
-    it('上に置いた吹き出しは, フェードの後に出した文の高さで置き直し, 光らせる所に重ならない', () => {
+    it('上に置いた吹き出しはフェードの後に出した文の高さで置き直し, 光らせる所に重ならない', () => {
       vi.useFakeTimers()
       // jsdom は描画しないので, 吹き出しの高さを文の長さで決める (長い文は 2 行)
       const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
@@ -673,7 +673,7 @@ describe('画面の案内の吹き出し', () => {
         act(() => {
           vi.advanceTimersByTime(50)
         })
-        // 吹き出しの下の端は, 枠の上の端 (要素の上から RING_GAP) より上
+        // 吹き出しの下の端は枠の上の端 (要素の上から RING_GAP) より上
         const ringTop = 700 - RING_GAP
         const bottom = () => Number.parseFloat(region().style.top) + region().offsetHeight
         expect(bottom()).toBeLessThan(ringTop)
@@ -808,7 +808,7 @@ describe('画面の案内の吹き出し', () => {
         })
         expect(region().style.top).toBe(before)
         rerender(<Spotlight guide={{ ...guide, ...change }} />)
-        // 前の置き場所に残した吹き出しは, 見えたまま跳ばず, そこで消えてから移る
+        // 前の置き場所に残した吹き出しは見えたまま跳ばず, そこで消えてから移る
         expect(region()).toHaveStyle({ opacity: '0' })
         expect(region().style.top).toBe(before)
         for (let spent = 0; spent < GUIDE_TIMING.fade + 100; spent += 50)
@@ -975,7 +975,7 @@ describe('画面の案内の吹き出し', () => {
       const { rerender } = render(<Spotlight guide={guide} />)
       const region = () => screen.getByRole('region', { name: '画面の案内' })
       expect(region()).toHaveStyle({ opacity: '1' })
-      // 押した所の外にダイアログが開いた. ダイアログの中に描き直した吹き出しは, 消した形から出す
+      // 押した所の外にダイアログが開いた. ダイアログの中に描き直した吹き出しは消した形から出す
       dialog.setAttribute('open', '')
       act(() => {
         vi.advanceTimersByTime(20)
@@ -1086,7 +1086,7 @@ describe('画面の案内の吹き出し', () => {
       }
     })
 
-    it('文ごとに光らせる所を決めた手順は, 流している間も新しく光らせる所を見える所までスクロールする', () => {
+    it('文ごとに光らせる所を決めた手順は流している間も新しく光らせる所を見える所までスクロールする', () => {
       const first = boxed(100, 40)
       const second = boxed(500, 40)
       const scrolled: Element[] = []
@@ -1095,7 +1095,7 @@ describe('画面の案内の吹き出し', () => {
           scrolled.push(this)
         }
       let target: Element = first
-      // 画面を操作する章の手順は, 流している間はスクロールしない (アプリが押す所へスクロールするため)
+      // 画面を操作する章の手順は流している間はスクロールしない (アプリが押す所へスクロールするため)
       const operating = fakeGuide({ phase: 'running', currentTarget: () => target })
       const { rerender } = render(<Spotlight guide={operating} />)
       target = second
@@ -1154,7 +1154,7 @@ describe('画面の案内の吹き出し', () => {
       }
     })
 
-    it('文ごとに光らせる所を決めた手順は, 流している間も吹き出しをフェードアウトしてから移す', () => {
+    it('文ごとに光らせる所を決めた手順は流している間も吹き出しをフェードアウトしてから移す', () => {
       vi.useFakeTimers()
       const first = boxed(100, 40)
       const second = boxed(500, 40)
@@ -1259,7 +1259,7 @@ describe('画面の案内の吹き出し', () => {
       render(<Both />)
       return holder
     }
-    // React の描き直しを act の区切りごとに流すので, 時間は 50ms ずつ進める (文のフェードのタイマーは, 描き
+    // React の描き直しを act の区切りごとに流すので, 時間は 50ms ずつ進める (文のフェードのタイマーは描き
     // 直した後に置かれるため)
     const advance = async (ms: number) => {
       for (let passed = 0; passed < ms; passed += 50)
@@ -1299,9 +1299,9 @@ describe('画面の案内の吹き出し', () => {
       act(() => holder.guide!.stop())
     })
 
-    it('使う人を待ち終えた後は, 待つ前の文に戻さず, 次の文まで待つ文を出しておく', async () => {
+    it('使う人を待ち終えた後は待つ前の文に戻さず, 次の文まで待つ文を出しておく', async () => {
       vi.useFakeTimers()
-      // 使う人がファイルを選ぶダイアログ (選ぶと閉じる. 閉じた後は, 次の文まで 3 秒の間を置く)
+      // 使う人がファイルを選ぶダイアログ (選ぶと閉じる. 閉じた後は次の文まで 3 秒の間を置く)
       const picker = document.createElement('dialog')
       picker.setAttribute('open', '')
       document.body.append(picker)

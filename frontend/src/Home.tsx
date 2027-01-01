@@ -382,7 +382,7 @@ function ProblemRow({
   return (
     <li className={row} data-testid="home-problem">
       <div className="flex items-center gap-2">
-        {/* 時刻は, 幅が広いときは行の右に出し, 狭いときは名前と次にすることの下に回す (名前を細い列に押し込まないため) */}
+        {/* 時刻は幅が広いときは行の右に出し, 狭いときは名前と次にすることの下に回す (名前を細い列に押し込まないため) */}
         <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
             {order !== null && (
@@ -429,7 +429,7 @@ function ProblemRow({
                 <Emil pose="tilt" className="mr-2 inline-block h-8 align-middle" />
               )}
               <span className="mr-2 text-[13px] font-bold text-next-label">次にすること</span>{' '}
-              {/* 段の名前は, 次にすることのバーと同じ小さなラベルで文の前に出す (「: 」でつなぐと 1 つの文として読みにくいため) */}
+              {/* 段の名前は次にすることのバーと同じ小さなラベルで文の前に出す (「: 」でつなぐと 1 つの文として読みにくいため) */}
               {step.part !== null && (
                 <>
                   <span data-testid="home-next-part" className="mr-2 text-[13px] text-ink-2">

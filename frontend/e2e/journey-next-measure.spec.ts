@@ -122,7 +122,7 @@ test('別のものを測る次の問いへ進み, その次の問いで前の評
   ])
   expect(asked[1]!.source?.problem.id).toBe(opened)
 
-  // 1 つ目の評価に使う行は, 測るものが違っても, 学習に使わないように除いてある
+  // 1 つ目の評価に使う行は測るものが違っても, 学習に使わないように除いてある
   await page.goto(`/overview?project=${next}`)
   await expect(page.getByTestId('overview-note-data')).toContainText(
     /テーマの評価に使う \d+ 行を除いた残りを、この問題に渡しました。/,

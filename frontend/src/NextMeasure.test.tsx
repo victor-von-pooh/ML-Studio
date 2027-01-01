@@ -40,7 +40,7 @@ const OPENED = '次の問いの測り方'
 const SAME = 'この問いと同じ'
 const NEW = '別のものを測る'
 const BACK = '「需要」の評価に戻す'
-const UNDECIDED = '何で測るかは、まだ決まっていません。次の問いの答えを決めるときに決めます。'
+const UNDECIDED = '何で測るかはまだ決まっていません。次の問いの答えを決めるときに決めます。'
 const RESET = '選んでいた測り方はもう使えないので、この問いと同じに戻しました。'
 
 const answered = (changed: Partial<Answered> = {}): Answered => ({
@@ -91,7 +91,7 @@ function answerActions() {
   }
 }
 
-/** 答えの画面を出す (応答は, 呼ぶ前に決めておく) */
+/** 答えの画面を出す (応答は呼ぶ前に決めておく) */
 async function showAnswer() {
   const actions = answerActions()
   const view = render(<AnswerPage project={PROBLEM} {...actions} />)
@@ -270,7 +270,7 @@ describe('答えを決める画面で, 次の問いの測り方を選ぶ', () =>
     expect(field()).toHaveAccessibleDescription('測る項目と、評価に使うデータを替えません。')
     choose(NEW)
     expect(field()).toHaveAccessibleDescription(
-      '前のモデルとは比べません。何で測るかは、次の問いの答えを決めるときに決めます。この問いの線は引き継ぎません。',
+      '前のモデルとは比べません。何で測るかは次の問いの答えを決めるときに決めます。この問いの線は引き継ぎません。',
     )
     // 引き継ぐ問題は変わらない
     expect(screen.getByText(/^今の問題の設定、データ、/)).toBeInTheDocument()
@@ -537,7 +537,7 @@ describe('テーマの画面', () => {
     )
   })
 
-  it('問題を作る間, 取り分ける行は, 元の問題の評価のデータの数え方で伝える', async () => {
+  it('問題を作る間, 取り分ける行は元の問題の評価のデータの数え方で伝える', async () => {
     const asked = returnedOf({ problem: null, ...newChoiceOf(), start: backChoiceOf().start })
     const source = newChoiceOf().source
     const [first, second] = switchedThemeOf().evaluations
@@ -562,7 +562,7 @@ describe('テーマの画面', () => {
 
   it('ほかの評価に使う行を除けなかった問いに, その理由を出す', async () => {
     const left =
-      '「需要」の評価に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルはその評価では正しく比べられません。'
+      '「需要」の評価に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
     const none = { evaluation_digest: null, evaluation_rows: null, rest_rows: null }
     const passed = { ...none, excluded_rows: null, reason: null, again: null, ...NO_OTHERS, left }
     await openTheme([
@@ -582,7 +582,7 @@ describe('テーマの画面', () => {
     ).toBeInTheDocument()
   })
 
-  /** 問題が消えた, 答えを確定した 2 つ目の問い (次の問いは, テーマの画面で足す) */
+  /** 問題が消えた, 答えを確定した 2 つ目の問い (次の問いはテーマの画面で足す) */
   const lost = switchedOf({
     problem: { id: NEXT_PROBLEM, name: null, missing: true },
     start: { kind: 'carried', evaluation: OTHER },
@@ -601,7 +601,7 @@ describe('テーマの画面', () => {
     const text = screen.getByRole('textbox', { name: '次の問い' })
     fireEvent.change(text, { target: { value: '天気を足すと誤差が下がるか' } })
     expect(text).toHaveAccessibleDescription(
-      '線は、この問いと同じ 0.8 にします。足した後に直せます。',
+      '線はこの問いと同じ 0.8 にします。足した後に直せます。',
     )
     change()
     choose(BACK)
@@ -642,7 +642,7 @@ describe('テーマの画面で, 問題の消えた問いから次の問いを�
     return opened
   }
 
-  it('気にしない差の範囲は, 同じ測り方のときだけ引き継ぐ', async () => {
+  it('気にしない差の範囲は同じ測り方のときだけ引き継ぐ', async () => {
     const asked = lostOf({ kind: 'choose', line: null, margin: 0.1, compare: ['A', 'B'] })
     const refused: Answer = [400, { detail: '問いを足せませんでした。' }]
     const { sent } = await openForm(asked, { [ADD]: [refused] })
@@ -658,7 +658,7 @@ describe('テーマの画面で, 問題の消えた問いから次の問いを�
     expect(sent[1]!.body).toMatchObject({ margin: null, evaluation: null })
   })
 
-  it('問題を後で作れるかは, 選んだものの元の問題で決める', async () => {
+  it('問題を後で作れるかは選んだものの元の問題で決める', async () => {
     const unmakable = /^前の問題が残っていないので、次の問いの問題は作れません。/
     const gone = { ...newChoiceOf(), source: null, start: null }
     await openForm(lostOf({ next_choices: [gone, backChoiceOf()] }))
@@ -767,11 +767,11 @@ describe('問題を付けずに答える欄', () => {
     expect(screen.queryByText('次の問いも、この問いと同じ測り方にします。')).toBeNull()
     change()
     expect(labels()).toEqual([SAME, '売り場の誤差に戻す'])
-    expect(field()).toHaveAccessibleDescription(/^何で測るかは、まだ決まっていません。/)
+    expect(field()).toHaveAccessibleDescription(/^何で測るかはまだ決まっていません。/)
     expect(screen.queryByTestId('question-switched')).toBeNull()
   })
 
-  it('何も測っていない問いに答えた後は, ほかの問いに評価があっても, まだ決まっていないと出す', async () => {
+  it('何も測っていない問いに答えた後はほかの問いに評価があっても, まだ決まっていないと出す', async () => {
     const first = asked({
       id: FIRST,
       premises: [],

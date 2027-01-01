@@ -33,7 +33,7 @@ import { countText, nounOf, type Unit } from './lib/units'
 import { Alert, Card, Field, LINK, SECONDARY, Select, TextInput } from './ThemeParts'
 
 // まだ言い切れない答えの評価に, 後から集めた行を足して測り直す所. 足す前に, あと何行くらい足せばよさそうかと, 足す
-// たびに言い切る条件が厳しくなることを出す. 足した後は, そのまま測り直す
+// たびに言い切る条件が厳しくなることを出す. 足した後はそのまま測り直す
 
 /** 押せない間も focus を残すボタン */
 const HELD_BUTTON = `${SECONDARY} aria-disabled:cursor-progress aria-disabled:opacity-70`
@@ -44,7 +44,7 @@ function Cautions({ looks, unit }: { looks: number; unit: Unit }) {
   return (
     <ul className="list-disc pl-5 text-[15px] text-ink-2">
       <li>
-        {`足すのは、どのモデルも学習に使っていなくて、まだ評価にも入っていない${noun}だけです。それ以外は、選んだデータに入っていても足しません。`}
+        {`足すのはどのモデルも学習に使っていなくて、まだ評価にも入っていない${noun}だけです。それ以外は、選んだデータに入っていても足しません。`}
       </li>
       <li>
         {`結果を見てから足すので、足すたびに、言い切るための条件を厳しくします。何度も足して、たまたま良い結果が出たところでやめると、間違った答えになりやすいためです。${looks > 0 ? `これまでに ${looks} 回足したので、その分だけ厳しくしてあります。` : ''}`}
@@ -391,7 +391,7 @@ function LeftFields({
 const MOVED_TEXTS: Partial<Record<NonNullable<AddedItems['source']>, string>> = {
   gone: '前に足したデータが、見つからないか、読めません。場所を移していれば、下で今の場所を選んでください。',
   other:
-    '選んだデータは、前に足したときと中身が違います。中身を変えていないデータが残っていれば、下で場所を選んでください。',
+    '選んだデータは前に足したときと中身が違います。中身を変えていないデータが残っていれば、下で場所を選んでください。',
 }
 
 /** 中身を変えたデータしか残っていないときに, できること (足せる問いのときだけ出す) */
@@ -420,13 +420,13 @@ function OutcomeView({
         <p>{`${reason}${told !== undefined && source === 'other' && addable ? MOVED_NEW : ''}`}</p>
       )}
       {added > 0 && before !== null && after !== null && (
-        <p>{`評価用の${nounOf(unit)}は、${countText(before, unit)}から ${countText(after, unit)}になりました。`}</p>
+        <p>{`評価用の${nounOf(unit)}は ${countText(before, unit)}から ${countText(after, unit)}になりました。`}</p>
       )}
       {left > 0 && (
         <div>
           <p>
             {left === given
-              ? `選んだデータの ${countText(left, unit)}は、どれも足していません。`
+              ? `選んだデータの ${countText(left, unit)}はどれも足していません。`
               : `${given === null ? '' : `選んだデータの ${countText(given, unit)}のうち、`}${countText(left, unit)}は足していません。`}
           </p>
           <ul className="list-disc pl-5 text-ink-2">
@@ -481,11 +481,11 @@ function rowsText(rows: number, before: number | null, unit: Unit): string {
     return `今の評価には、後から足した${noun}が ${countText(rows, unit)}入っています。前に足した分があれば、それも含む数です。`
   return rows > before
     ? `今の評価では、後から足した${noun}が、頼む前より ${countText(rows - before, unit)}増えています。`
-    : `今の評価で、後から足した${noun}は、頼む前から増えていません。`
+    : `今の評価で、後から足した${noun}は頼む前から増えていません。`
 }
 
 /**
- * 足した後に測り直している間と, 測り直した後の文. 言い切れるようになったかは, 足す前と同じ問い方と線で測り直したと
+ * 足した後に測り直している間と, 測り直した後の文. 言い切れるようになったかは足す前と同じ問い方と線で測り直したと
  * きだけ書く (線を替えて言い切れたのを, 足したからだと読まれないようにする). 測れなかったときは, 上の囲みが理由を
  * 出すので空にする
  */
@@ -501,7 +501,7 @@ function renewedText(
   if (reading || starting)
     return added ? `足した${noun}も入れて、測り直しています。` : '測り直しています。'
   if (measured?.measurement == null) return ''
-  const place = `新しい結果は、上の「${compares ? '前のモデルとの比較' : '測った結果'}」に出ています。`
+  const place = `新しい結果は上の「${compares ? '前のモデルとの比較' : '測った結果'}」に出ています。`
   if (doubtful) return `${rowsText(measured.added_rows, order?.rows ?? null, unit)}${place}`
   if (!added) return place
   if (waiting || order === null || askedOf(order.body) !== askedOf(asked)) return ''
@@ -513,7 +513,7 @@ function renewedText(
 /** 足せたか分からない頼みを, 確かめるかやめるかを選ぶ前に読む文 */
 const openTexts = ({ body }: Order, noun: string): string[] => [
   `足すデータ: ${body.data.source}`,
-  `「もう一度確かめる」を押すと、もう足してあれば結果を出し、まだ頼みが届いていなければ今足します。「やめる」を押すと、この知らせを消します。もう足してある${noun}は、評価に残ります。`,
+  `「もう一度確かめる」を押すと、もう足してあれば結果を出し、まだ頼みが届いていなければ今足します。「やめる」を押すと、この知らせを消します。もう足してある${noun}は評価に残ります。`,
 ]
 
 /** うまくいかなかったことの知らせと, 次にできること */
@@ -537,7 +537,7 @@ function FailureView({
     // 確かめ直したときの理由には「足していません」とあるが, 前の頼みで足していることがある
     ...(failure.kind === 'doubtful'
       ? [
-          `前に頼んだ分は、もう足してあるかもしれません。「新しい結果を読む」を押すと、後から足した${noun}の数を確かめられます。`,
+          `前に頼んだ分はもう足してあるかもしれません。「新しい結果を読む」を押すと、後から足した${noun}の数を確かめられます。`,
         ]
       : [failure.message]),
     ...(open && order !== null ? openTexts(order, noun) : []),
@@ -595,7 +595,7 @@ export function AddItemsCard({
   const growth = measured?.growth ?? null
   const left = measured?.items.left ?? []
   const undecided = measured?.undecided ?? null
-  // 足せない理由は, 代わりにできることがあるときだけ出す (期間で測って言い切れない問いと, 前に足した行を足し直せる
+  // 足せない理由は代わりにできることがあるときだけ出す (期間で測って言い切れない問いと, 前に足した行を足し直せる
   // とき)
   const told = left.length > 0 || (source.period && undecided !== null)
   const refusal = told ? (measured?.items.reason ?? null) : null
@@ -620,7 +620,7 @@ export function AddItemsCard({
     result.current?.focus()
   }, [answered, reading])
 
-  // 足せる問いかは, ML-Studio のサーバーが決める (足せなければ growth が無い)
+  // 足せる問いかは ML-Studio のサーバーが決める (足せなければ growth が無い)
   if (!busy && !answered && growth === null && left.length === 0 && reasons.length === 0)
     return null
 

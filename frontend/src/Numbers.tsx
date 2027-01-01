@@ -26,12 +26,12 @@ import type { LayerModel, LayerSource, MeasuredTable, Numbers } from './lib/them
 import { Field, FieldError, LINK, SECONDARY, TextArea, TextInput } from './ThemeParts'
 
 // 答えの根拠にする数の表. 見せる表と書く欄を, 答えと次の問いを決める画面と, テーマの画面で使う. ML-Studio が
-// 測った表は, 答えを書く画面でも見せるだけにする
+// 測った表は答えを書く画面でも見せるだけにする
 
 /** 書いていない欄 */
 const NONE = <span className="text-[13px] text-ink-3">なし</span>
 
-/** 測ったモデルの呼び方 (公開のモデルは, 後で同じ重みを読めるように, 版と変更の番号も出す) */
+/** 測ったモデルの呼び方 (公開のモデルは後で同じ重みを読めるように, 版と変更の番号も出す) */
 function modelText({ name, revision, commit, bundle, title }: LayerModel): string {
   if (name === null) return `推論パッケージ「${title ?? bundle}」`
   const parts = [
@@ -57,7 +57,7 @@ function LayerDetails({ source }: { source: LayerSource }) {
   )
 }
 
-/** 数の表 (幅と件数の列は, 書いた行があるときだけ出す) */
+/** 数の表 (幅と件数の列は書いた行があるときだけ出す) */
 export function NumbersTable({ numbers }: { numbers: Numbers }) {
   const names = useScreenNames()
   const { what, how, origin, unit, counted, measured_on: measuredOn, rows, source } = numbers
@@ -146,7 +146,7 @@ const WIDTHS: Readonly<Record<keyof NumberLine, string>> = {
   count: 'w-24',
 }
 
-/** 貼り付けた行を読んだ後の知らせ (読めなかった行は, 欄に残した上で理由を出す) */
+/** 貼り付けた行を読んだ後の知らせ (読めなかった行は欄に残した上で理由を出す) */
 function PastedNotice({ pasted }: { pasted: Pasted }) {
   const { rows, headings, assumed, refused, unread } = pasted
   if (refused !== null)
@@ -190,7 +190,7 @@ function PastedNotice({ pasted }: { pasted: Pasted }) {
 
 /** 行の欄に書くことの説明 */
 const LINES_HINT =
-  '1 行に、名前と値を 1 つずつ書いてください。下と上は、値が動きうる範囲です（信頼区間や、最小と最大など）。件数は、その値を出すのに使った数です。下、上、件数は、分からなければ空のままにできます。'
+  '1 行に、名前と値を 1 つずつ書いてください。下と上は値が動きうる範囲です（信頼区間や、最小と最大など）。件数はその値を出すのに使った数です。下、上、件数は、分からなければ空のままにできます。'
 
 /** 数の表の行の欄 (1 行ずつ足す, 直す, 消す) */
 function LinesField({
@@ -219,13 +219,13 @@ function LinesField({
   }, [rows.length])
   const paste = (event: ClipboardEvent<HTMLInputElement>) => {
     const text = event.clipboardData.getData('text')
-    // 1 つの欄の中身は, そのまま欄に入れる
+    // 1 つの欄の中身はそのまま欄に入れる
     if (!isTableText(text)) return
     event.preventDefault()
     onPasteTable(text)
   }
   const remove = (at: number) => {
-    // 最後の 1 行は, 欄を残して中身だけを消す
+    // 最後の 1 行は欄を残して中身だけを消す
     if (rows.length === 1) {
       onChange([EMPTY_LINE])
       return
@@ -339,7 +339,7 @@ function NumbersField({
   const errors = checked ? numbersErrors(form) : null
   const [pasted, setPasted] = useState<Pasted | null>(null)
   const change = (value: Partial<NumbersForm>) => onChange({ ...form, ...value })
-  /** 貼り付けた文を行に足す (読めなかった行は, 貼り付ける欄に残す) */
+  /** 貼り付けた文を行に足す (読めなかった行は貼り付ける欄に残す) */
   const read = (text: string, kept: string) => {
     const found = readPasted(text)
     setPasted(found)
@@ -484,7 +484,7 @@ function MeasuredTables({ tables, onRemove }: { tables: MeasuredTable[]; onRemov
   )
 }
 
-/** 答えに添える数の表の欄 (書く表はいくつでも足せる. 測った表は, 見て外すことだけができる) */
+/** 答えに添える数の表の欄 (書く表はいくつでも足せる. 測った表は見て外すことだけができる) */
 export function NumbersFields({
   tables,
   checked,
@@ -522,7 +522,7 @@ export function NumbersFields({
         if (isMeasured(table)) {
           const { id } = table.source
           const isTogether = (other: AnswerTable) => isMeasured(other) && other.source.id === id
-          // 同じ測定の表は, 初めの表の所にまとめて出す
+          // 同じ測定の表は初めの表の所にまとめて出す
           return tables.findIndex(isTogether) === index ? (
             <MeasuredTables
               key={key}
@@ -545,7 +545,7 @@ export function NumbersFields({
       })}
       <p className="text-[13px] text-ink-2">
         店ごとの回数のように、答えの元にした数があれば、表にして残せます。次の問いに答えるときにも見られます。手で入れた数を
-        ML-Studio で確かめていないことは、限界に必ず残ります。
+        ML-Studio で確かめていないことは限界に必ず残ります。
       </p>
       <button
         ref={add}

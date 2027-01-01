@@ -106,7 +106,7 @@ export interface ThemeActions {
   onLeave: () => void
 }
 
-/** テーマを直す API を呼び, 直せたら真を返す関数 (見ていたテーマのバージョンは, 呼ばれた側が足す) */
+/** テーマを直す API を呼び, 直せたら真を返す関数 (見ていたテーマのバージョンは呼ばれた側が足す) */
 type Save = (method: 'POST' | 'PUT', path: string, body?: object) => Promise<boolean>
 
 /** ほかの画面で先に直されていたときの文 */
@@ -115,7 +115,7 @@ const CHANGED =
 
 /** 答えを書いている間に, ほかの画面でこの問いの問題が作られていたときの文 */
 const ATTACHED =
-  'ほかの画面で、この問いの問題が作られました。答えは、その問題のページで確定してください。'
+  'ほかの画面で、この問いの問題が作られました。答えはその問題のページで確定してください。'
 
 /** 消そうとしている間に, ほかの画面で問題が作られていたときの文 */
 const KEPT = 'ほかの画面で、このテーマの問題が作られました。テーマは消していません。'
@@ -347,7 +347,7 @@ function QuestionForm({
   )
 }
 
-/** 問いの答えを前提に, 次の問いを足す欄 (選び直さなければ, 測り方と線は, この問いのものを引き継ぐ) */
+/** 問いの答えを前提に, 次の問いを足す欄 (選び直さなければ, 測り方と線はこの問いのものを引き継ぐ) */
 function NextForm({
   theme,
   question,
@@ -397,7 +397,7 @@ function NextForm({
           !makes
             ? '前の問題が残っていないので、次の問いの問題は作れません。分かったことを書いて答えられます。'
             : usable && same && question.line !== null
-              ? `線は、この問いと同じ ${question.line} にします。足した後に直せます。`
+              ? `線はこの問いと同じ ${question.line} にします。足した後に直せます。`
               : undefined
         }
       >
@@ -464,7 +464,7 @@ function EvidenceList({
           const opens = !missing && item.kind !== 'measurement'
           return (
             <li key={`${item.kind}:${item.id}`}>
-              {/* 中身を開けるものは初めの 3 行だけを出す. 開けないものは, 残した文が頼りなので全て出す */}
+              {/* 中身を開けるものは初めの 3 行だけを出す. 開けないものは残した文が頼りなので全て出す */}
               <span className={opens ? 'line-clamp-3' : 'block'}>{item.text ?? kind}</span>
               {missing ? (
                 <span className="text-[13px] text-ink-3">元の問題は消されています。</span>
@@ -605,7 +605,7 @@ function QuestionCard({
   save: Save
   /** 次の問いを足す */
   add: (body: object) => Promise<boolean>
-  /** 問いの問題を作る (`layer` は, モデルを組む元にする層. 使わなければ null) */
+  /** 問いの問題を作る (`layer` はモデルを組む元にする層. 使わなければ null) */
   onMake: (question: string, layer: LayerStart | null) => Promise<unknown>
   /** 問題を付けずに答える (`making` があれば, 次の問いの問題も作る. `read` は名前の表を読めていたか) */
   onAnswer: (
@@ -623,7 +623,7 @@ function QuestionCard({
   const [beginning, setBeginning] = useState<BeginChoice>(null)
   const latest = latestOf(question)
   const project = openable(question)
-  // 問題を付けずに答えられる問いか. 問題が消えた問いは, 問題を作り直すか, 次の問いを足して進む
+  // 問題を付けずに答えられる問いか. 問題が消えた問いは問題を作り直すか, 次の問いを足して進む
   const free = question.problem === null
   // 答える欄を, 何のために開いているか (閉じていれば null). 書きかけがあれば, 続きから書けるように開いておく
   const [answering, setAnswering] = useState<{ asking: boolean; focuses: boolean } | null>(() =>
@@ -742,7 +742,7 @@ function QuestionCard({
         </p>
       ))}
       {latest !== null && <ConclusionView item={latest} folded onOpenStage={actions.onOpenStage} />}
-      {/* 測り直さずに「このままでよい」としたことは, 答えを読む人にも分かるようにする */}
+      {/* 測り直さずに「このままでよい」としたことは答えを読む人にも分かるようにする */}
       {question.kept?.unmeasured != null && (
         <p className="text-[13px] text-ink-2">
           {`${dayOf(question.kept.kept_at)} に「このままでよい」としました。${question.kept.unmeasured}`}
@@ -798,7 +798,7 @@ function QuestionCard({
           {question.problem?.missing === true && ' この問いの問題は消されています。'}
           {writes
             ? ' 分かったことを書くと、この問いに答えられます。モデルを作らなくてもかまいません。'
-            : free && ' この問いの問題は、まだありません。'}
+            : free && ' この問いの問題はまだありません。'}
         </p>
       )}
       {/* 「どうなっているか」は問題を作らずに答えることが多いので, 選ばせずに, 作るとどうなるかだけを下に出す */}
@@ -959,14 +959,14 @@ function EvaluationEdit({
     names?.measure_methods ?? { [evaluation.method]: evaluation.method },
   )
   const toBetter = (value: string) => (value === 'higher' ? 'higher' : 'lower')
-  // 空の欄は, 送るときにブラウザが知らせる
+  // 空の欄は送るときにブラウザが知らせる
   const badGuard = form.guards.some((item) => numberOf(item.line) === undefined)
-  // データの読み方の設定は, この画面では出さない. 場所を替えたら, 今の読み方は当てはまらないので送らない.
+  // データの読み方の設定はこの画面では出さない. 場所を替えたら, 今の読み方は当てはまらないので送らない.
   // 取り分ける前の場所に戻したときも, 同じ場所のデータを別の読み方で入れ直していることがあるので送らず,
   // 次に取り分けるときに前の問題の読み方で読む. 場所を空にしたらデータを外す. 方策を動かす環境は,
   // 場所を替えても同じ回数だけ動かして比べるので, 動かし方を残す
   const source = form.source.trim()
-  // クラスは, 1 つのクラスだけを見る項目でだけ決める. 名前を直していなければ, 領域の値も残す
+  // クラスは 1 つのクラスだけを見る項目でだけ決める. 名前を直していなければ, 領域の値も残す
   const written = form.positive.trim()
   const classed = form.metric.trim() === CLASS_METRIC
   const positive = written === before ? chosen : { value: written, name: written }
@@ -1175,7 +1175,7 @@ function EvaluationView({
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
   const rows = evaluationRowsNotes(theme, evaluation)
   const source = dataSourceOf(evaluation)
-  // 件を足した評価は, 足す前の評価と同じ名前で並ぶ
+  // 件を足した評価は足す前の評価と同じ名前で並ぶ
   const name = evaluationNameOf(theme, evaluation.id)
   if (editing)
     return (
@@ -1404,7 +1404,7 @@ function Ready({
       return
     }
     const headline =
-      seen === theme ? null : '答えと次の問いは残しました。問題は、まだ作れていません。'
+      seen === theme ? null : '答えと次の問いは残しました。問題はまだ作れていません。'
     const path = `/questions/${id}/problem`
     const body = { revision: seen.revision, ...(layer === null ? {} : { layer }) }
     const made = await send('POST', path, body, id, seen, headline)
@@ -1468,7 +1468,7 @@ function Ready({
     if (!hasNoProblem(now)) setFailure({ text: KEPT, detail: null, at: DELETING })
     return CHANGED
   }
-  // 次にすることは, 1 つの問いにだけ出す
+  // 次にすることは 1 つの問いにだけ出す
   const main = mainQuestionOf(theme)
   return (
     <>

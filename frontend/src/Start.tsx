@@ -143,7 +143,7 @@ export function StartPage({
             {failure !== null && (
               <Alert tone="bad" title="始められませんでした。">
                 <p>{failure}</p>
-                <p className="text-[13px] text-ink-2">書いた文は、このブラウザに残っています。</p>
+                <p className="text-[13px] text-ink-2">書いた文はこのブラウザに残っています。</p>
               </Alert>
             )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -158,7 +158,7 @@ export function StartPage({
                 やめて戻る
               </a>
             </div>
-            <p className="text-[13px] text-ink-2">書きかけは、このブラウザに残ります。</p>
+            <p className="text-[13px] text-ink-2">書きかけはこのブラウザに残ります。</p>
           </div>
         </form>
       </main>

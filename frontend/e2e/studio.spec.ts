@@ -25,7 +25,7 @@ import {
 /** URL の検索の引数の段 (段の名前は符号化して入れる) */
 const partParam = (name: string) => `part=${encodeURIComponent(name)}`
 
-// 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ)
+// 段階の並びの名前 (各段階の画面の頭の見出し h1 はこのどれか 1 つ)
 const STAGE_NAMES = STAGES.map((stage) => stage.label)
 
 /** 段階の名前から段階を引く (名前が段階の並びに無ければ落とす) */
@@ -149,7 +149,7 @@ test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInf
   await expect(page).toHaveURL(HOME_URL)
   await expect(page.getByRole('heading', { level: 1, name: '問題の一覧' })).toBeVisible()
 
-  // 問題の無い古い URL は, ホームを開いた後も前に開いた問題で開く
+  // 問題の無い古い URL はホームを開いた後も前に開いた問題で開く
   await page.goto('/problem')
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await expect(page.getByRole('heading', { name })).toBeVisible()
@@ -719,7 +719,7 @@ test('段階の画面を読めないときは理由を出し, 再読み込みで
   await openProblemStage(page)
   await expect(page.getByLabel(/^問題の名前/)).toBeVisible()
 
-  // 問題の設定の段階を開いた後は, 段階のチャンクを読めなくする
+  // 問題の設定の段階を開いた後は段階のチャンクを読めなくする
   await page.route(/\/assets\/StageApp-[^/]+\.js$/, (route) => route.abort())
   const stages = page.getByRole('navigation', { name: '段階' })
   await stages.getByRole('link', { name: 'データの分析' }).click()
@@ -744,7 +744,7 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
 }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  // 確認ダイアログは, 書きかけのまま読み込み直すときの離れる前の確認だけが出る (下書きを
+  // 確認ダイアログは書きかけのまま読み込み直すときの離れる前の確認だけが出る (下書きを
   // 開くときは今の変更が無い). 他が出たらエラーとして断る
   let leaving = false
   page.on('dialog', (dialog) => {
@@ -898,7 +898,7 @@ test('問題を選ぶと, 段階の並びに状態の表示と次にする段階
   await expect(page).toHaveURL(/\/data(\?.*)?$/)
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
 
-  // バーの下の次にすることは, 次にする段階 (問題の設定) で何をするかの文と, そこへ行くボタンを出す
+  // バーの下の次にすることは次にする段階 (問題の設定) で何をするかの文と, そこへ行くボタンを出す
   // (段階が next を返さないときは「問題の設定を開く」). 押すと選んだ問題のまま問題の設定の段階へ移る
   const bar = page.getByRole('region', { name: '次にすること' })
   await expect(bar).toBeVisible()
@@ -1135,7 +1135,7 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   await expect(otherSelect).toHaveValue(a)
   await other.close()
 
-  // URL に問題が無い古い URL は, 前に選んだ問題 (localStorage) で開く. 直に開いた URL の問題が優先
+  // URL に問題が無い古い URL は前に選んだ問題 (localStorage) で開く. 直に開いた URL の問題が優先
   await page.goto('/data')
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${a}$`))
   await page.goto(`/data?project=${b}`)
@@ -1150,7 +1150,7 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   expect(errors).toEqual([])
 })
 
-// 不要の段階 (skip) は次にする段階に選ばれない. 機械学習を使わないと決めた問題は, 後ろの 4 つの
+// 不要の段階 (skip) は次にする段階に選ばれない. 機械学習を使わないと決めた問題は後ろの 4 つの
 // 段階が全て不要になる. このときバーは「全ての段階が済みました。」と出さず, 問題の設定の段階の短い文
 // (使わない判断をデータで確かめていないこと) を出し, 戻るボタンも出さない. 短い文は
 // ML-Pathfinder が決めるので, 進捗の API から読んで比べる. 問題は ML-Quest のテスト用の
@@ -1174,7 +1174,7 @@ test('機械学習を使わない問題では, 後ろの段階を選ばず, バ�
 
   // 後ろの 4 つの段階は薄く出て (skip), 次にする段階は無い
   await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'skip'], null)
-  // バーは短い文を題にし, 理由の行を出さない. ボタンは, 答えを確定して次の問いへ進むものだけ
+  // バーは短い文を題にし, 理由の行を出さない. ボタンは答えを確定して次の問いへ進むものだけ
   const bar = page.getByRole('region', { name: '次にすること' })
   await expect(bar.getByTestId('next-step-title')).toHaveText(summary, STAGE_SHOWN)
   await expect(bar).not.toContainText('全ての段階が済みました')
@@ -1348,7 +1348,7 @@ test('データの分析の調整する欄を開いてもページ全体がス�
     .toBeLessThanOrEqual(0)
 })
 
-// チュートリアルの欄は, 段階を移っても再読み込みしても同じ章で開いたまま残る
+// チュートリアルの欄は段階を移っても再読み込みしても同じ章で開いたまま残る
 test('チュートリアルの欄を開くと, 段階を移っても同じ章で残る', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -1439,7 +1439,7 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await expect(
     page.getByText('1 段目と 2 段目「引き止め方」の 2 つの段に分けた問題です。'),
   ).toBeVisible()
-  // 始めたばかりの段は, 頭の文と最初にすること (問題の設定を開く) だけを出し, 4 つの段階の行は畳む
+  // 始めたばかりの段は頭の文と最初にすること (問題の設定を開く) だけを出し, 4 つの段階の行は畳む
   await expect(first.getByTestId('overview-part-headline')).toContainText('まだ始めていません。')
   await expect(first.getByRole('link', { name: '1 段目の問題の設定を開く' })).toBeVisible()
   await expect(second.getByTestId('overview-row-data')).toBeHidden()
@@ -1463,7 +1463,7 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   const part = page.getByRole('combobox', { name: '段', exact: true })
   await expect(part).toHaveValue('1 段目')
 
-  // 2 段目の行のリンクは, 2 段目を URL に入れてデータの分析の段階を開く
+  // 2 段目の行のリンクは 2 段目を URL に入れてデータの分析の段階を開く
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
   await second.getByText('4 つの段階を見る').click()
   const secondData = second.getByRole('link', { name: '2 段目「引き止め方」のデータの分析を開く' })
@@ -1604,7 +1604,7 @@ test('推論の結果が失敗のとき, 問題のページの 1 画面目に最
 
 // スマホの幅 (390) では, 上部のバーと「次にすること」のバーを低く保ち, 問題と段の名前を読める幅を残す.
 // 段の無い問題は合わせて 200px 以内. 段のある問題は 2 つの欄を 2 行目に置くので
-// 1 行高くなり, 220px 以内にする. 段階と問題のページのリンクは, 短い名前や絵だけでも役割の名前で届く
+// 1 行高くなり, 220px 以内にする. 段階と問題のページのリンクは短い名前や絵だけでも役割の名前で届く
 test('スマホの幅では上の 2 本のバーを低く保ち, 問題と段の名前を読める', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -1837,7 +1837,7 @@ test('段を足した直後に上部のバーに段の欄が出て, その段で
   expect(errors).toEqual([])
 })
 
-// 次にすることのバーは, 問題のページと同じ規則で段をまたいで次にすることを選ぶ.
+// 次にすることのバーは問題のページと同じ規則で段をまたいで次にすることを選ぶ.
 // 2 段目の段階にいても, 1 段目に手付かずの段階が残っていれば 1 段目の段階を出し, ボタンで段も替えてその段階を
 // 開く. 問題は API で作り, 1 段目だけ学習のプロジェクトを書き出す (1 段目の次にすることはデータの分析の
 // 「この問題から始める」になる). 1 段目が済んで 2 段目へ進む向きは, journey-parts.spec.ts が学習まで通して
@@ -1909,7 +1909,7 @@ test('次にすることのバーが段をまたいで 1 段目の段階を出�
 // 何もしていない段階を「済み」と出さない. クラスタリングの問題では, 問題の設定の段階の書き出しが元の表を
 // 学習のプロジェクトに写す. 写した表があっても, データの分析の段階で書き出すまでは, データの分析の段階を
 // 「済み」と出さない
-test('問題の設定を書き出した直後は, データの分析の段階を済みと出さない', async ({ page }) => {
+test('問題の設定を書き出した直後はデータの分析の段階を済みと出さない', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 

@@ -96,7 +96,7 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
       }
     case 'resume':
       if (!state.active || (state.phase !== 'paused' && state.phase !== 'error')) return state
-      // 続ける手順の初めの文 (区切りの途中から流し直す手順は, 済んだ区切りの文を出さない)
+      // 続ける手順の初めの文 (区切りの途中から流し直す手順は済んだ区切りの文を出さない)
       return {
         ...state,
         phase: 'running',
@@ -380,10 +380,10 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         seen.text === text && seen.at >= at ? seen.at + timing.fade : at + timing.fade * 2
       return start + lineTime(text, timing)
     }
-    // 今出している文を出し終える時刻 (待ち終えた後は, 出しておく待つ文の物)
+    // 今出している文を出し終える時刻 (待ち終えた後は出しておく待つ文の物)
     const shownUntil = () =>
       held !== null ? untilShown(held.text, held.at) : untilShown(lines[shown] ?? '', shownAt)
-    // アプリが画面を操作している数 (point, type, press の中). 使う人が触って止めるのは, この間だけ
+    // アプリが画面を操作している数 (point, type, press の中). 使う人が触って止めるのはこの間だけ
     let operating = 0
     // 手順の中で一度でも画面を操作したか (済んだ所を飛ばした手順では, 起きていない操作を語る文を流さない)
     let operated = false
@@ -396,10 +396,10 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         operating -= 1
       }
     }
-    // ctx.say で押す所と一緒に出すよう頼まれた文と, その押す所. 押す所は, その文を出すときに光らせる
+    // ctx.say で押す所と一緒に出すよう頼まれた文と, その押す所. 押す所はその文を出すときに光らせる
     // (前の文を出している間に光らせる所を移すと, 吹き出しの文と光らせる所が食い違うため)
     let nearFor: { line: number; element: Element } | null = null
-    // 押した時刻か, 画面が替わった (URL が替わった, ダイアログが開いたか閉じた) 時刻. その後は, 次の文と
+    // 押した時刻か, 画面が替わった (URL が替わった, ダイアログが開いたか閉じた) 時刻. その後は次の文と
     // カーソルの動きまで間を置く (押した所と替わった画面を目で追えるように)
     let changedAt = 0
     const watcher = new MutationObserver((records) => {
@@ -413,7 +413,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
     // 画面 (URL) が替わったときも, ダイアログの開閉と同じく次に指す所までカーソルを隠す. 新しい画面を描き終わるのを
     // 待たずに, 替わったらすぐ隠す (描く間はタイマーが遅れるので, タイマーで見るとカーソルが押した所に残るため).
-    // 替わったことは, Navigation API のイベント (currententrychange) と, 押した直後に URL を見ることで, すぐ
+    // 替わったことは Navigation API のイベント (currententrychange) と, 押した直後に URL を見ることで, すぐ
     // 分かる. イベントの無いブラウザでは, 次のタイマーで見る
     let hiddenPath = document.location?.pathname ?? ''
     const hideOnUrl = () => {
@@ -519,7 +519,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
             if (near !== null) await show(near, shown)
           }
         } finally {
-          // 終えた後に頼まれた文は, 次の pump で出す
+          // 終えた後に頼まれた文は次の pump で出す
           if (pumping === run) pumping = null
         }
       })()
@@ -580,7 +580,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         trace('move', { from: now, to: { x, y }, ms, inView: inView(element), appear: hidden })
         cursor.current?.move(x, y, hidden ? 0 : ms, hidden ? timing.fade : 0)
         await sleep(ms, signal)
-        // 動いている間にスクロールか描き直しで要素がずれたら, 着いた所で置き直す. 着いた後は, 要素が動いても
+        // 動いている間にスクロールか描き直しで要素がずれたら, 着いた所で置き直す. 着いた後は要素が動いても
         // 付いていく (resting). 動いている間に見えなくなったら, そこで隠す
         const after = goneReason(element)
         if (after !== null) {
@@ -681,7 +681,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
           // 使う人がしたこと (押す, チェックを入れる) か待った処理で済んだので, 押して終えた手順と同じく扱う. この
           // 待ちで手順を終えたら, 「次へ」を待つ間は, 使う人を待つ間に光らせた所でなく, 次の手順で押す所を光らせる
           acted.current = true
-          // 待ち終えたら, 待つ前の文へ戻さず, 次の文を出すまで最後の待つ文を出しておく (次の文は, その文を
+          // 待ち終えたら, 待つ前の文へ戻さず, 次の文を出すまで最後の待つ文を出しておく (次の文はその文を
           // 出しておく時間が過ぎてから出す)
           held = said
           trace('asked', { text: said?.text })

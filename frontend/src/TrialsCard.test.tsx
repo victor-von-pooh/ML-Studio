@@ -227,7 +227,7 @@ it('環境を確かめてから動かし, 動き終わるまで様子を読み�
   expect(card().queryByText(/今の環境をコピーして使います/)).toBeNull()
   expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
   write('気にしない差の範囲', '0.02')
-  expect(screen.getByText(/例えば 0.03 は、3 ポイントの差です。/)).toBeInTheDocument()
+  expect(screen.getByText(/例えば 0.03 は 3 ポイントの差です。/)).toBeInTheDocument()
 
   press(CONFIRM)
   await waitFor(() =>
@@ -246,7 +246,7 @@ it('環境を確かめてから動かし, 動き終わるまで様子を読み�
       .getAllByRole('row')
       .map((row) => row.textContent),
   ).toEqual(['方策成功した回数成功率', '前の方策94 回94%', '新しい方策100 回100%'])
-  // 動き終わった後は, もう読み直さない
+  // 動き終わった後はもう読み直さない
   const read = bodies(MEASURE).length
   await act(() => vi.advanceTimersByTimeAsync(9000))
   expect(bodies(MEASURE)).toHaveLength(read)
@@ -256,7 +256,7 @@ it('環境を確かめてから動かし, 動き終わるまで様子を読み�
   expect(region('限界').getByRole('list', { name: '必ず残る限界' })).toHaveTextContent(SIMULATED)
   const carry = region('次の問いに引き継ぐ方策')
   expect(carry.getByRole('radio', { name: '新しい方策' })).toBeChecked()
-  expect(carry.getByText(/^前の方策は、問題「前の歩き方」で学習した方策です。/)).toBeInTheDocument()
+  expect(carry.getByText(/^前の方策は問題「前の歩き方」で学習した方策です。/)).toBeInTheDocument()
   expect(
     region('次の問い').getByText(/今の問題の設定と環境を引き継いだ問題を作ります。/),
   ).toBeInTheDocument()
@@ -481,8 +481,8 @@ it('1 つ目の問いでは, 学習した方策を線と比べ, でたらめに�
       [`POST ${STOP}`]: [[200, { stopped: true }]],
     },
   )
-  // 線を書く前は, 先に書くことを勧める
-  expect(resulted().getByText(/^使ってよい線は、動かす前に書いてください。/)).toBeInTheDocument()
+  // 線を書く前は先に書くことを勧める
+  expect(resulted().getByText(/^使ってよい線は動かす前に書いてください。/)).toBeInTheDocument()
   expect(resulted().queryByText(/でたらめに動く/)).toBeNull()
   expect(resulted().queryByText(/前の方策/)).toBeNull()
   write('線', '0.9')
@@ -506,7 +506,7 @@ it('1 つ目の問いでは, 学習した方策を線と比べ, でたらめに�
   press('動かすのを止める')
   expect(await resulted().findByTestId('trials-headline')).toHaveTextContent(headline)
   expect(resulted().getByText(/^この問題で/)).toHaveTextContent(
-    `${OWN}で 100 回ずつ動かした結果です。始まりの状態は、どちらの方策でも同じです。`,
+    `${OWN}で 100 回ずつ動かした結果です。始まりの状態はどちらの方策でも同じです。`,
   )
   expect(resulted().getAllByRole('row')).toHaveLength(3)
 })
@@ -541,7 +541,7 @@ it('3 つの方策を動かした結果では, 始まりの状態がどの方策
     value: '90%',
   }))
   await open(asking('usable'), [tried({ rows }, { verdicts: ['good', 'unclear', 'bad'] })])
-  expect(card().getByText(/始まりの状態は、どの方策でも同じです。$/)).toBeInTheDocument()
+  expect(card().getByText(/始まりの状態はどの方策でも同じです。$/)).toBeInTheDocument()
   write('線', '90')
   await waitFor(() => expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled())
   press('確定する')

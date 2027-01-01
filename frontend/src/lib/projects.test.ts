@@ -57,7 +57,7 @@ describe('useProjects', () => {
 
     await lists[0]?.reply([OLD])
     expect(result.current.items).toEqual([OLD])
-    // 途中に頼まれた 5 回は, 頼まれた後に読み始めた 1 回で済ませる
+    // 途中に頼まれた 5 回は頼まれた後に読み始めた 1 回で済ませる
     expect(lists).toHaveLength(2)
     await lists[1]?.reply([MADE, OLD])
     expect(result.current.items).toEqual([MADE, OLD])
@@ -90,13 +90,13 @@ describe('useProjects', () => {
     expect(lists[0]?.signal.aborted).toBe(true)
   })
 
-  it('一覧に無い問題は, 一覧の読み直しを待たずに 1 件だけ読んで足す', async () => {
+  it('一覧に無い問題は一覧の読み直しを待たずに 1 件だけ読んで足す', async () => {
     const { result } = renderHook(() => useProjects())
     await lists[0]?.reply([OLD])
     act(() => result.current.reload())
     expect(lists).toHaveLength(2)
 
-    // 1 件の応答の段は, 名前を持つ値の並び
+    // 1 件の応答の段は名前を持つ値の並び
     singles[MADE.id] = { ...MADE, parts: [{ name: '件数' }, { name: '金額' }, {}] }
     const made = { ...MADE, parts: ['件数', '金額'] }
     const done = vi.fn()

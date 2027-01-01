@@ -100,7 +100,7 @@ const formOf = (source = sourceOf(), touched: Partial<AnswerForm> = {}) =>
   formFrom(source, draftOf(touched, source))
 
 describe('答えと次の問いの下書き', () => {
-  it('初めての答えは, 推論の結果の下書きを入れる', () => {
+  it('初めての答えは推論の結果の下書きを入れる', () => {
     expect(initialForm(sourceOf())).toMatchObject({
       goal: '売り切れを減らす',
       text: '発注に使ってよいか',
@@ -138,14 +138,14 @@ describe('答えと次の問いの下書き', () => {
     expect(formOf(sourceOf(), { kind: 'describe' }).text).toBe('発注にどこまで役に立つか')
     expect(formOf(sourceOf(), { kind: 'choose' }).text).toBe('発注にどれを使うか')
     expect(formOf(sourceOf(), { kind: 'describe', text: '自分の問い' }).text).toBe('自分の問い')
-    // テーマにある問いの文は, 使う人が書いたもの
+    // テーマにある問いの文は使う人が書いたもの
     const second = sourceOf({ theme: themeOf(), question: SECOND })
     expect(formOf(second, { kind: 'describe' }).text).toBe('天気を足すと誤差が下がるか')
   })
 })
 
 describe('答えを確定できるか', () => {
-  it('線が無いか判定に合わない答えは, 選んでいたものも選んでいないとみなす', () => {
+  it('線が無いか判定に合わない答えは選んでいたものも選んでいないとみなす', () => {
     const chosen = (changed: Partial<AnswerForm>, source = sourceOf()) =>
       verdictOf(source, formOf(source, changed))
     expect(chosen({ verdict: 'good' })).toBeNull()
@@ -235,7 +235,7 @@ describe('前のモデルと同じ行で測った結果', () => {
       answer: '使ってよい線に届いています。',
       limits: measured.draft.limits,
     })
-    // 使う人が書いた欄は, 測り終えても替えない
+    // 使う人が書いた欄は測り終えても替えない
     expect(formOf(after, { answer: '自分で書いた答え' }).answer).toBe('自分で書いた答え')
   })
 
@@ -279,7 +279,7 @@ describe('前のモデルと同じ行で測った結果', () => {
     expect(missingFrom([note!], [` ${note} `])).toEqual([])
   })
 
-  it('前の答えは, 測り終えてそのまま使えると分かったときだけ欄に入れ, 測った結果の根拠は今のものにする', () => {
+  it('前の答えは測り終えてそのまま使えると分かったときだけ欄に入れ, 測った結果の根拠は今のものにする', () => {
     const past = measuredOf().draft.evidence[0]!
     const answered = conclusionOf({
       evidence: [
@@ -339,7 +339,7 @@ describe('次の問いに引き継ぐモデル', () => {
   }
 
   it('答えに合うほうを先に選んでおく', () => {
-    // 「使ってよいか」は, 選んでいる答えで決める
+    // 「使ってよいか」は選んでいる答えで決める
     expect(picked(source({ improved: false }))).toBe('new')
     expect(picked(source(), { verdict: 'unclear' })).toBe('new')
     expect(picked(source(), { verdict: 'bad' })).toBe('previous')
@@ -348,7 +348,7 @@ describe('次の問いに引き継ぐモデル', () => {
       source({ improved, draft: { ...measuredOf().draft, verdict: 'bad' }, verdicts: ['bad'] })
     expect(picked(missed(true))).toBe('new')
     expect(picked(missed(false))).toBe('previous')
-    // ほかの問い方は, 新しいモデルへ替える結果かで決める
+    // ほかの問い方は新しいモデルへ替える結果かで決める
     for (const kind of ['choose', 'describe'] as const) {
       expect(picked(source({ improved: true }), { kind })).toBe('new')
       expect(picked(source({ improved: false }), { kind })).toBe('previous')
@@ -387,7 +387,7 @@ describe('次の問いに引き継ぐモデル', () => {
     expect(picked(before)).toBe('previous')
     expect(isUnchanged(before, formOf(before))).toBe(true)
     expect(isUnchanged(before, formOf(before, { pick: 'new' }))).toBe(false)
-    // 選べるようになる前の答えは, 新しいモデルを引き継いでいる
+    // 選べるようになる前の答えは新しいモデルを引き継いでいる
     expect(picked(kept(null))).toBe('new')
     expect(isUnchanged(kept(null), formOf(kept(null)))).toBe(true)
     // 答えを「使えない」に替えたら, 答えに合うほうにする
@@ -545,7 +545,7 @@ describe('送る内容', () => {
     expect(answerBody(source, formOf(source, { answer: '使えない。' })).next_question).toBeNull()
   })
 
-  it('まだ答えていない 2 つ目の問いは, テーマの問いの文と線を送る', () => {
+  it('まだ答えていない 2 つ目の問いはテーマの問いの文と線を送る', () => {
     const source = sourceOf({ theme: themeOf(), question: SECOND })
     expect(answerBody(source, formOf(source))).toMatchObject({
       revision: 'r1',
@@ -628,7 +628,7 @@ describe('書きかけ', () => {
   it('新しい下書きに替えても, 使う人が書いた限界だけは残す', () => {
     const source = withMeasured(measuringOf(), measuredOf())
     const [note, holiday] = source.draft.limits as [string, string]
-    const other = '評価に使う行のうち 3 行は、測れていません。'
+    const other = '評価に使う行のうち 3 行は測れていません。'
     const now = withMeasured(
       measuringOf(),
       measuredOf({
@@ -636,7 +636,7 @@ describe('書きかけ', () => {
         cautions: [other],
       }),
     )
-    // 下書きから入った限界は, 新しい下書きのものに替わる. 直した限界は, 使う人が書いたものとする
+    // 下書きから入った限界は新しい下書きのものに替わる. 直した限界は使う人が書いたものとする
     const written = draftOf(
       { limits: [note, `${holiday}特に冬。`, '夜は確かめていない。'] },
       source,
@@ -664,7 +664,7 @@ describe('書きかけ', () => {
     expect(withoutAnswer(now, same).touched).toEqual({})
   })
 
-  it('前の答えに書き足した限界は, 前の答えを直しているときも残す', () => {
+  it('前の答えに書き足した限界は前の答えを直しているときも残す', () => {
     const past = conclusionOf({ limits: ['休日は確かめていない。', '夜は確かめていない。'] })
     const source = again(firstOf({ conclusions: [past] }))
     const written = draftOf({ limits: [...past.limits, '冬も確かめていない。'] }, source)
@@ -695,7 +695,7 @@ describe('書きかけ', () => {
       expect(outdatedOf(now, draft)).toEqual({ cause, written: true })
       const kept = withSeen(now, draft)
       expect(outdatedOf(now, kept)).toBeNull()
-      // 測れないのを見て書いた文は, 測れるようになったことを伝える
+      // 測れないのを見て書いた文は測れるようになったことを伝える
       const back = { cause: cause === 'lost' ? 'found' : 'draft', written: true }
       expect(outdatedOf(seen, kept)).toEqual(back)
     }
@@ -705,7 +705,7 @@ describe('書きかけ', () => {
     expect(outdatedOf(withMeasured(source, renumbered), draft)).toBeNull()
   })
 
-  it('測り終える前に書いた文は, 測り終えたら確かめてもらう', () => {
+  it('測り終える前に書いた文は測り終えたら確かめてもらう', () => {
     const source = measuringOf()
     const after = withMeasured(source, measuredOf())
     expect(outdatedOf(after, draftOf({ answer: '良くなるはず。' }, source))).toEqual({
@@ -726,7 +726,7 @@ describe('書きかけ', () => {
     expect(outdatedOf(renewed, editDraft(renewed, draft, 'answer', '0.9 だった。'))).toBeNull()
   })
 
-  it('もう進んだ問いと同じ文は, 次の問いの欄から外す', () => {
+  it('もう進んだ問いと同じ文は次の問いの欄から外す', () => {
     const source = sourceOf({ theme: themeOf(), question: FIRST })
     const next = { nextText: ' 天気を足すと誤差が下がるか ', nextKind: 'describe' } as const
     expect(settleNext(source, draftOf({ answer: '使える。', ...next })).touched).toEqual({
@@ -773,7 +773,7 @@ describe('書きかけ', () => {
       { nextText: '天気を足すと誤差が下がるか', nextKind: 'describe' },
     ]
     for (const item of touched) expect([item, saved(item)]).toEqual([item, false])
-    // 別の結果を根拠にした答えと, 見直しが要る前の答えは, 送った答えではない
+    // 別の結果を根拠にした答えと, 見直しが要る前の答えは送った答えではない
     const other = conclusionOf({ answer, verdict })
     expect(saved({}, now({ conclusions: [other] }))).toBe(false)
     expect(saved({}, now({ marks: [{ target: 'question', id: FIRST }] }))).toBe(false)
@@ -828,7 +828,7 @@ describe('書きかけ', () => {
       },
     )
 
-    it('測った表は, 文を直して確定し直しても残っているままの形で送り, 知らせは直せる限界に入れない', () => {
+    it('測った表は文を直して確定し直しても残っているままの形で送り, 知らせは直せる限界に入れない', () => {
       const measured = layersOf()
       const { notes } = measured.source
       const before = sourceWith([
@@ -988,7 +988,7 @@ describe('線をいつどう決めたかの注意', () => {
     expect(notesOf(inferredBy(BUNDLE), [[shown, 'line', '0.4']])).toEqual([LATE_LINE])
   })
 
-  it('2 つ目からの問いでも同じ. 確定した答えに残した文は, 線を直さなくても消さない', () => {
+  it('2 つ目からの問いでも同じ. 確定した答えに残した文は線を直さなくても消さない', () => {
     const second = withMeasured(measuringOf(), measuredOf())
     expect(notesOf(second, [])).toEqual([])
     expect(notesOf(second, [[second, 'line', '0.6']])).toEqual([LATE_LINE])
@@ -1024,7 +1024,7 @@ describe('線をいつどう決めたかの注意', () => {
     expect(notesOf(source, [[source, 'line', '0.4'], careful])).toEqual([])
   })
 
-  it('いつ線を決めたかは, 書きかけと一緒に残して読める', () => {
+  it('いつ線を決めたかは書きかけと一緒に残して読める', () => {
     const draft = editDraft(shown, { touched: {}, seen: {} }, 'line', '0.4')
     writeDraft(PROBLEM, draft)
     expect(readDraft(PROBLEM).shown).toEqual({ bundle: BUNDLE, line: '' })
@@ -1103,7 +1103,7 @@ describe('次の問いへの進み方', () => {
 })
 
 describe('次の問いで測るものを替えるとき', () => {
-  /** 答えを確定した 1 つ目の問い (選べるのは, 別のものか, 前に使った評価) */
+  /** 答えを確定した 1 つ目の問い (選べるのは別のものか, 前に使った評価) */
   const asking = (changed: Partial<Question> = {}, source: Partial<AnswerSource> = {}) =>
     sourceOf({
       theme: themeOf({

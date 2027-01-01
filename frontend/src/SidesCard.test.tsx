@@ -214,7 +214,7 @@ it('はっきりしなければ確定できず, 組を足しに行ける. 足し
     improved: false,
     worsened: false,
   }
-  const headline = 'どちらが良いかは、まだ分かりません。'
+  const headline = 'どちらが良いかはまだ分かりません。'
   await open(asking('choose'), [countedOf({ can_add: true, headline }, unclear)])
   expect(card().getByTestId('sides-headline')).toHaveTextContent(headline)
   expect(card().getByRole('link', { name: '見比べた結果を開いて、組を足す' })).toHaveAttribute(

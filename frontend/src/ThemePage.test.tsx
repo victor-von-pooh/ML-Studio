@@ -86,13 +86,13 @@ describe('問いと答えの並び', () => {
       expect(second).toHaveTextContent('次にすること 問題の設定の段階で、問いに答える'),
     )
     expect(second).toHaveTextContent('調べている途中です。')
-    // 塗りのボタンは, 途中の問いを進める 1 つだけ
+    // 塗りのボタンは途中の問いを進める 1 つだけ
     expect(filled()).toEqual(['続きを進める'])
     fireEvent.click(within(second!).getByRole('link', { name: '続きを進める' }))
     expect(actions.onOpenProblem).toHaveBeenCalledWith(NEXT_PROBLEM)
     fireEvent.click(within(first!).getByRole('link', { name: '問題「需要」を開く' }))
     expect(actions.onOpenProblem).toHaveBeenLastCalledWith(PROBLEM)
-    // 答えた問いは, 後からでも答え直せる
+    // 答えた問いは後からでも答え直せる
     fireEvent.click(within(first!).getByRole('link', { name: '答えを見直す' }))
     expect(actions.onOpenAnswer).toHaveBeenCalledWith(PROBLEM)
   })
@@ -119,7 +119,7 @@ describe('問いと答えの並び', () => {
     expect(past).not.toHaveTextContent('3 回目の答え')
   })
 
-  it('元の問題が消えた根拠は, 残した文を出してリンクを付けない', async () => {
+  it('元の問題が消えた根拠は残した文を出してリンクを付けない', async () => {
     const evidence = madeOf(conclusionOf().evidence).map((item) => ({
       ...item,
       problem: { ...item.problem, missing: true },
@@ -154,13 +154,13 @@ describe('問いと答えの並び', () => {
     )
   })
 
-  it('問題がまだ無い問いと, 問題が消えた問いは, 問題を作って進める', async () => {
+  it('問題がまだ無い問いと, 問題が消えた問いは問題を作って進める', async () => {
     const made = themeOf({ revision: 'r2' })
     const { sent, actions } = await open(
       [themeOf({ questions: [firstOf(), secondOf({ problem: null, ...carriedOf() })] })],
       { [`POST /themes/${THEME}/questions/${SECOND}/problem`]: [[201, made]] },
     )
-    expect(cards()[1]).toHaveTextContent('この問いの問題は、まだありません。')
+    expect(cards()[1]).toHaveTextContent('この問いの問題はまだありません。')
     // 何を引き継ぐかを, 作る前に出す
     const carried =
       /^前の問題「需要」の設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）を引き継いだ問題を作ります。/
@@ -314,7 +314,7 @@ describe('評価に使う行', () => {
     await open([themeOf({ questions: [firstOf(), secondOf({ passed })] })])
     const evaluation = screen.getByTestId('theme-evaluation')
     expect(evaluation).toHaveTextContent(
-      `評価に使う行2 つ目の問いは、前のモデルと同じ行では比べられません。${reason}`,
+      `評価に使う行2 つ目の問いは前のモデルと同じ行では比べられません。${reason}`,
     )
     expect(within(evaluation).queryByRole('link')).toBeNull()
   })
@@ -418,7 +418,7 @@ describe('見直しが必要な問い', () => {
     expect(review().getByRole('link', { name: '見直す' })).toBeInTheDocument()
   })
 
-  it('問題が消えた問いは, 測り直せないことを先に伝え, 測り直さずに認めたことを残して見せる', async () => {
+  it('問題が消えた問いは測り直せないことを先に伝え, 測り直さずに認めたことを残して見せる', async () => {
     const problem = { id: PROBLEM, name: null, missing: true }
     const unmeasured = 'この問いの問題が消されているので、測り直していません。'
     const measured = conclusionOf({
@@ -452,7 +452,7 @@ describe('見直しが必要な問い', () => {
   describe('問題が消えた後に線を変えた問い', () => {
     const problem = { id: PROBLEM, name: null, missing: true }
     const unkeepable =
-      'この答えは、線が 0.5 のときに確定したものです。問題が消されているので、0.4 に届くかは確かめられません。線を 0.5 に戻せば、この答えをそのまま使えます。今の線で確かめるには、次の問いを足してください。'
+      'この答えは線が 0.5 のときに確定したものです。問題が消されているので、0.4 に届くかは確かめられません。線を 0.5 に戻せば、この答えをそのまま使えます。今の線で確かめるには、次の問いを足してください。'
     // ほかの問いの問題が残っているので, そこから引き継いで作れる
     const { start } = carriedOf()
     const lost = { ...marked().questions[0]!, problem, start, unkeepable }
@@ -468,7 +468,7 @@ describe('見直しが必要な問い', () => {
       expect(filled()).toEqual(['続きを進める'])
     })
 
-    it('測る条件の改行は, 書いたとおりに出す', async () => {
+    it('測る条件の改行は書いたとおりに出す', async () => {
       const conditions = '平日の昼だけで測る\n雨の日は除く'
       const text = `測る条件を「${conditions}」に戻せば、この答えをそのまま使えます。`
       const evaluations = [evaluationOf({ conditions })]
@@ -498,7 +498,7 @@ describe('見直しが必要な問い', () => {
       expect(filled()).toEqual(['次の問いを足す'])
       fireEvent.click(screen.getByRole('button', { name: '次の問いを足す' }))
       const card = () => within(cards()[1]!)
-      expect(card().getByText(/^線は、この問いと同じ 0.4 にします。/)).toBeInTheDocument()
+      expect(card().getByText(/^線はこの問いと同じ 0.4 にします。/)).toBeInTheDocument()
       const text = card().getByRole('textbox', { name: '次の問い' })
       fireEvent.change(text, { target: { value: '天気を足すと届くか' } })
       fireEvent.click(card().getByRole('button', { name: '足す' }))
@@ -529,7 +529,7 @@ describe('見直しが必要な問い', () => {
         target: { value: 'どちらにするか' },
       })
       fireEvent.click(screen.getByRole('radio', { name: 'どれにするか' }))
-      expect(screen.queryByText(/^線は、この問いと同じ/)).toBeNull()
+      expect(screen.queryByText(/^線はこの問いと同じ/)).toBeNull()
       fireEvent.change(screen.getByRole('textbox', { name: '比べるもの' }), {
         target: { value: '前のモデル\n\n新しいモデル' },
       })
@@ -582,7 +582,7 @@ describe('問いと評価を直す', () => {
     expect(screen.getByRole('textbox', { name: '使ってよいと言える線' })).toHaveValue('0.8')
   })
 
-  it('測る項目は, 線の文と評価と線の欄で同じ名前にする', async () => {
+  it('測る項目は線の文と評価と線の欄で同じ名前にする', async () => {
     const evaluations = [
       evaluationOf({
         metric: { name: 'mae', better: 'lower' },
@@ -751,14 +751,14 @@ describe('読めないテーマ', () => {
     onLeave: none,
   }
 
-  it('無いテーマは, 問題の一覧へ戻れる', async () => {
+  it('無いテーマは問題の一覧へ戻れる', async () => {
     stubStudio({ [`GET /themes/${THEME}`]: [[404, { detail: 'このテーマはありません。' }]] })
     render(<ThemePage id={THEME} {...props} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('このテーマはありません。')
     expect(screen.getByRole('link', { name: '問題の一覧を開く' })).toHaveAttribute('href', '/')
   })
 
-  it('読めないファイルは, 理由と場所を出す', async () => {
+  it('読めないファイルは理由と場所を出す', async () => {
     const broken = {
       ...themeOf({ evaluations: [], questions: [] }),
       broken: true,
