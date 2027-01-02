@@ -71,6 +71,7 @@ ML-Fathom/ML-EDA/src/ml_eda/segments.py: 検証用: ML-EDA は ML-Inference に�
 ML-Fathom/ML-EDA/src/ml_eda/segments.py: テスト用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py の test_eda_unseen_labels_split_names が ML-Inference の names.SPLIT_NAMES の test と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の names.UNIT_NAMES の graph と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/compose_names.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の names.UNIT_NAMES の graph と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/reduction_values.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の names.KIND_NAMES の graph と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. test_names が KIND_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/long_sounds.py: 録音を分ける長さ (秒): ML-Quest の中心は ML-EDA に依存できない. ML-Quest の tests/test_split_long_sounds.py が ML-EDA の OPTION_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 列に書いた分け方: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
