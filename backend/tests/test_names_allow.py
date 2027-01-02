@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
+from ml_eda.names import KIND_NAMES as DATA_KIND_NAMES
 from ml_eda.names import STEP_NAMES, UNIT_NAMES
 from ml_eda.segments import unseen_labels
 from ml_inference.names import FORM_NAMES, OWN_BUNDLE_KIND_NAMES, SPLIT_NAMES
@@ -62,6 +63,10 @@ COPIES: dict[tuple[str, str], str] = {
         "ML-Fathom/ML-Quest/src/ml_quest/compose_names.py",
         "グラフ",
     ): UNIT_NAMES["graph"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/reduction_values.py",
+        "グラフ",
+    ): DATA_KIND_NAMES["graph"],
     (
         "ML-Fathom/ML-Quest/src/ml_quest/compose_skeleton.py",
         "データの分析",
