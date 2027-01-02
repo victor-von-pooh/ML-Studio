@@ -695,13 +695,13 @@ describe('問いと評価を直す', () => {
       target: { value: '誤差の評価' },
     })
     expect(screen.queryByTestId('review-notice')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '守る線を足す' }))
+    fireEvent.click(screen.getByRole('button', { name: 'しきい値を足す' }))
     // 足したばかりの空の欄を, 間違いとして出さない
     expect(screen.queryByTestId('field-error')).toBeNull()
-    fireEvent.change(screen.getByRole('textbox', { name: '守る線 1 の項目' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'しきい値 1 の項目' }), {
       target: { value: '時間' },
     })
-    fireEvent.change(screen.getByRole('textbox', { name: '守る線 1 の値' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'しきい値 1 の値' }), {
       target: { value: '10' },
     })
     expect(screen.getByTestId('review-notice')).toHaveTextContent(

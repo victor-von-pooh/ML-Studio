@@ -441,17 +441,17 @@ describe('画面の案内の台本', () => {
     expect(pressed).toEqual(['true'])
   })
 
-  it('3 の節の要因と打ち手は行ごとに入れ, チェックを入れて「保存」を押す', async () => {
+  it('3 の節の要因と施策は行ごとに入れ, チェックを入れて「保存」を押す', async () => {
     document.body.innerHTML = `
       <div>
         <textarea id="q-decomposition" aria-label="要因 1"></textarea>
-        <textarea aria-label="打ち手 1"></textarea>
+        <textarea aria-label="施策 1"></textarea>
         <input type="checkbox" aria-label="1 行目を機械学習で手伝う" />
         <button>行を足す</button><button>保存</button>
       </div>`
     const pressed: string[] = []
     await answerQuestion(fakeContext(pressed), 'decomposition')
-    expect(document.querySelector<HTMLTextAreaElement>('[aria-label="打ち手 1"]')!.value).toBe(
+    expect(document.querySelector<HTMLTextAreaElement>('[aria-label="施策 1"]')!.value).toBe(
       '3 日後の天気を予測して傘が要るかを決める',
     )
     expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true)
@@ -506,7 +506,7 @@ describe('画面の案内の台本', () => {
       return { ctx, said, cued, jumped }
     }
     window.history.replaceState(null, '', '/problem/problems/p1')
-    // 答えてあれば, 次に答える問いは 1 段目の手元に残したいもの
+    // 答えてあれば, 次に答える問いは 1 段目の成果物
     document.body.innerHTML = `<h2>5. 作るもの</h2>
       <div><p id="n-ml.parts.0.keeps">次に答える問い</p></div>`
     const answered = record([])
@@ -1779,7 +1779,7 @@ describe('4 章の台本', () => {
 
   it('形が合わずに「この場所に保存」が押せないままなら, 入力と出力を作り直してから保存する', async () => {
     window.history.replaceState(null, '', '/model?project=p1&part=x')
-    // 入力と出力を作った後で役割に合う雛形の読み込みが終わり, 定義が雛形に戻って保存が押せない
+    // 入力と出力を作った後で役割に合うテンプレートの読み込みが終わり, 定義がテンプレートに戻って保存が押せない
     document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
       <section aria-label="データセットから入力と出力を作る"><button id="make">入力と出力を作る</button>
       <div role="status">データセットから入れました: 目的変数 umbrella</div></section>
@@ -1810,7 +1810,7 @@ describe('4 章の台本', () => {
     expect(saveStatus.textContent).toContain('umbrella')
   })
 
-  it('押した後に定義が雛形に戻って保存されなければ, 入力と出力を作り直してから保存し直す', async () => {
+  it('押した後に定義がテンプレートに戻って保存されなければ, 入力と出力を作り直してから保存し直す', async () => {
     window.history.replaceState(null, '', '/model?project=p1&part=x')
     document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
       <section aria-label="データセットから入力と出力を作る"><button id="make">入力と出力を作る</button>
@@ -1826,7 +1826,7 @@ describe('4 章の台本', () => {
     save.addEventListener('click', () => {
       saves++
       if (saves === 1) {
-        // 押す間際に雛形の読み込みが終わって定義が戻り, 押しても保存されない
+        // 押す間際にテンプレートの読み込みが終わって定義が戻り, 押しても保存されない
         save.disabled = true
         blocked.textContent =
           'データセットと入力の形が合わないので、このまま保存すると学習が失敗します。先に「入力と出力を作る」を押してください。'
@@ -1849,24 +1849,24 @@ describe('4 章の台本', () => {
     expect(saveStatus.textContent).toContain('umbrella')
   })
 
-  it('保存先の確認と役割に合う雛形の読み込みが済むまで, 「入力と出力を作る」を押さない', async () => {
+  it('保存先の確認と役割に合うテンプレートの読み込みが済むまで, 「入力と出力を作る」を押さない', async () => {
     window.history.replaceState(null, '', '/model?project=p1&part=x')
     // 開いたばかりで, 保存先を確かめている
     document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
-      <section aria-label="役割に合う雛形" id="template"></section>
+      <section aria-label="役割に合うテンプレート" id="template"></section>
       <section aria-label="データセットから入力と出力を作る"><button id="make">入力と出力を作る</button>
       <div role="status"></div></section>
       <section aria-label="学習のプロジェクトに保存"><button id="check" disabled>確認しています…</button>
       <div id="place"></div></section></dialog>`
     const template = document.getElementById('template')!
     setTimeout(() => {
-      // 保存先を確かめると, 雛形を読み始める
+      // 保存先を確かめると, テンプレートを読み始める
       document.getElementById('check')!.textContent = '保存先を確認する'
       document.getElementById('place')!.innerHTML = '<button>この場所に保存</button>'
       template.innerHTML = '<button disabled>開いています…</button>'
     }, 200)
     setTimeout(() => {
-      template.innerHTML = '<p role="status">雛形 mlp を開きました。</p>'
+      template.innerHTML = '<p role="status">テンプレート mlp を開きました。</p>'
     }, 400)
     let early: boolean | null = null
     document.getElementById('make')!.addEventListener('click', () => {
@@ -2068,7 +2068,7 @@ describe('4 章の台本', () => {
     ctx.waitUser = async (_target, _text, done) => {
       waits++
       if (waits === 1) {
-        // 待つ間に雛形の読み込みが終わって定義が戻り, 押せない形になる
+        // 待つ間にテンプレートの読み込みが終わって定義が戻り, 押せない形になる
         save.disabled = true
         note.innerHTML =
           '<p>データセットと入力の形が合わないので、このまま保存すると学習が失敗します。先に「入力と出力を作る」を押してください。</p>'

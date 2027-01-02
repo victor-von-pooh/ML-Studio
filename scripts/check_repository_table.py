@@ -54,7 +54,7 @@ KIND_TEXTS = {
     "column": "列の名前",
     "columns": "列の名前の並び",
     "list": "文の並び",
-    "levers": "要因と打ち手の並び (見本を参照)",
+    "levers": "要因と施策の並び (見本を参照)",
     "decision": "type に選べる値の 1 つと, 型ごとの欄",
     "baseline": "type に選べる値の 1 つと, periods か column",
     "links": "part, output, column の組の並び (見本を参照)",

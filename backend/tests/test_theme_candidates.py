@@ -677,7 +677,7 @@ def test_checks_kept(lining: Lining) -> None:
 
 def test_guards(lining: Lining) -> None:
     """
-    守る線を守れないモデルは選べず, 守れるモデルがほかにあることを出すことを確かめる
+    しきい値を守れないモデルは選べず, 守れるモデルがほかにあることを出すことを確かめる
     関数
 
     Parameters

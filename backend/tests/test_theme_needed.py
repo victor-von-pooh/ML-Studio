@@ -200,7 +200,7 @@ def test_least_with_margin() -> None:
     None
     """
     draw = random.Random(1)
-    # 差は, 決めた範囲より小さい. もう片方の精度は, 守る線のすぐ下
+    # 差は, 決めた範囲より小さい. もう片方の精度は, しきい値のすぐ下
     shifts = [draw.gauss(0.0, 1.7) for _ in range(60)]
     middle = statistics.mean(shifts)
     new: list[Item] = [
@@ -486,7 +486,7 @@ def test_never_enough() -> None:
 @pytest.mark.parametrize("kind", ["usable", "choose"])
 def test_other_cause(kind: str) -> None:
     """
-    違いが小さくても, 守る線の値を測れないなど, 件数のほかに言い切れない理由があれば,
+    違いが小さくても, しきい値の値を測れないなど, 件数のほかに言い切れない理由があれば,
     「違いが小さすぎる」とは言わないことを確かめる関数
 
     Parameters
@@ -558,7 +558,7 @@ def test_small_with_margin() -> None:
 
 def test_needed_guard() -> None:
     """
-    選ばれるはずの相手が守る線を守れるかを言い切れないときも, 相手の幅を縮めて見積もる
+    選ばれるはずの相手がしきい値を守れるかを言い切れないときも, 相手の幅を縮めて見積もる
     ことを確かめる関数
 
     Parameters

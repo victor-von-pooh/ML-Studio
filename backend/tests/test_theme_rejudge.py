@@ -142,7 +142,7 @@ class Bench:
         items: Sequence[Item]
             1 件ごとの値
         lines: dict[str, Optional[float]]
-            測る項目の名前から, 守る線 (初めの項目は主な項目で None)
+            測る項目の名前から, しきい値 (初めの項目は主な項目で None)
 
         Returns
         ----------
@@ -327,7 +327,7 @@ class Case(NamedTuple):
 
 def drawn_case(draw: random.Random, kind: str) -> Case:
     """
-    線, 守る線, 比べる相手のあるなしと, 値の近さを変えた問いを 1 つ作る関数
+    線, しきい値, 比べる相手のあるなしと, 値の近さを変えた問いを 1 つ作る関数
 
     Parameters
     ----------
@@ -339,7 +339,7 @@ def drawn_case(draw: random.Random, kind: str) -> Case:
     Returns
     ----------
     case: Case
-        問い方, 測る項目と守る線, 1 件ごとの値
+        問い方, 測る項目としきい値, 1 件ごとの値
     """
     count, main = draw.choice([25, 60, 150]), draw.choice(["accuracy", "mae"])
     guard = "mae" if main == "accuracy" else "accuracy"

@@ -2,18 +2,18 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
-// 既製のモデルを微調整して翻訳する課題を, 5 つの段階で画面から
+// 学習済みのモデルを微調整して翻訳する課題を, 5 つの段階で画面から
 // 通す. 段階の進め方と確かめることは text-output.ts の runTextJourney に書いた. 元の文 (かな) は 1 件
 // 1 ファイルの文のフォルダで, 訳 (英語) は同じフォルダの正解の文の表 metadata.csv の translation の列
 // (e2e/serve.sh が作る sentences). 同じ中身を 1 行に 1 組ずつ並べた表 (pairs.csv) でも, ファイルを分けずに
-// 通す. 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Marian
+// 通す. 学習済みのモデルは e2e/serve.sh が手元のキャッシュに置く小さな Marian
 // (1 文字 1 語の tokenizer を持つ. ネットワークに出ない)
 
 /** 小さな Marian の詰め物の番号 (backend/tests/sample_seq2seq_models.py の語彙の最後. 語彙の数は元の文のかなで決まる) */
 const MARIAN_PAD = 38
 
 const JOURNEY: TextJourney = {
-  name: '短い日本語の英訳 (既製の重み)',
+  name: '短い日本語の英訳 (学習済みの重み)',
   folder: 'sentences',
   rows: 24,
   targetColumn: 'translation',
@@ -42,10 +42,10 @@ const JOURNEY: TextJourney = {
   },
 }
 
-/** 元の文と訳を 1 行に並べた表で通すところ (番号や雛形は文のフォルダと同じ) */
+/** 元の文と訳を 1 行に並べた表で通すところ (番号やテンプレートは文のフォルダと同じ) */
 const TABLE_JOURNEY: TextJourney = {
   ...JOURNEY,
-  name: '対訳の表の英訳 (既製の重み)',
+  name: '対訳の表の英訳 (学習済みの重み)',
   folder: 'pairs.csv',
   textColumn: 'source',
 }
@@ -69,7 +69,7 @@ async function runTranslate(page: Page, journey: TextJourney): Promise<void> {
   expect(errors).toEqual([])
 }
 
-test('既製のモデルを微調整して翻訳を 5 つの段階で通す', async ({ page }) => {
+test('学習済みのモデルを微調整して翻訳を 5 つの段階で通す', async ({ page }) => {
   await runTranslate(page, JOURNEY)
 })
 

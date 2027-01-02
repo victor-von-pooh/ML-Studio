@@ -3006,7 +3006,7 @@ def create_mobile_api(
             raise silent from error
         finally:
             rerunning.discard(job)
-        # 開始した直後で判定の材料が無いので, 警告は null
+        # 開始した直後で判定の入力データが無いので, 警告は null
         picked = pick_job(result) if isinstance(result, dict) else None
         if picked is None:
             raise silent

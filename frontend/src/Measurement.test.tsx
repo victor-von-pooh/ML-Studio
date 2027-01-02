@@ -159,7 +159,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     expect(screen.getByText(settings)).toBeInTheDocument()
   })
 
-  it('良くなったかの文と, 同じ行での値と幅と, 守る線と注意を出し, 下書きに入れる', async () => {
+  it('良くなったかの文と, 同じ行での値と幅と, しきい値と注意を出し, 下書きに入れる', async () => {
     await open([measuringOf()], [[200, measuredOf()]])
     expect(await headline()).toHaveTextContent(measuredOf().report!.headline)
     const rows = within(screen.getByRole('table')).getAllByRole('row')
@@ -171,7 +171,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     ])
     for (const text of [
       'どのモデルも学習に使っていない、評価用の同じ 598 行で測りました。',
-      '守る線「時間」は測っていません。',
+      'しきい値「時間」は測っていません。',
       '幅は 90% 信頼区間です。',
       /^前のモデルと同じ行で測った結果から下書きを入れました。/,
     ])

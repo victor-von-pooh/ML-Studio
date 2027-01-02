@@ -120,7 +120,7 @@ export interface BegunLayer {
   left: string | null
   /** モデルと層を, 問題の設定に書けなかったことと直し方 (書けていれば null) */
   unset: string | null
-  /** モデルの雛形が, 今の問題の設定で, その層から組むものになるか (読めなければ null) */
+  /** モデルのテンプレートが, 今の問題の設定で, その層から組むものになるか (読めなければ null) */
   used: boolean | null
   /** データの分析の手順の下書きも, その層に合わせて作るか */
   drafted: boolean

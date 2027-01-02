@@ -55,7 +55,7 @@ export interface Metric {
   positive?: Positive
 }
 
-/** 守る線 (測る項目のほかに, 越えてはいけない線を決めた項目) */
+/** しきい値 (測る項目のほかに, 越えてはいけない線を決めた項目) */
 export interface Guard extends Omit<Metric, 'positive'> {
   line: number
 }
@@ -335,7 +335,7 @@ export interface Begun extends LayerStart {
   left: string | null
   /** モデルと層を, 問題の設定に書けなかったことと直し方 (書けていれば null) */
   unset: string | null
-  /** モデルの雛形が, 今の問題の設定で, その層から組むものになるか (読めなければ null) */
+  /** モデルのテンプレートが, 今の問題の設定で, その層から組むものになるか (読めなければ null) */
   used: boolean | null
   /** データの分析の手順の下書きも, その層に合わせて作るか */
   drafted: boolean
@@ -731,11 +731,11 @@ export const carriedParts = (policy: boolean) => {
 
 /** 前の問題で選んだモデルの定義を引き継げなかった問題の, 問題のページで出す文 */
 export const UNCARRIED_MODEL =
-  '前の問題で選んだモデルの定義は引き継げませんでした。雛形から作るので、前のモデルで変えた所があれば、同じに直してください。'
+  '前の問題で選んだモデルの定義は引き継げませんでした。テンプレートから作るので、前のモデルで変えた所があれば、同じに直してください。'
 
 /** 段階が答えず, 前の問題で選んだモデルの学習の設定を渡せなかった問題の, 問題のページで出す文 */
 export const UNCARRIED_SETTINGS =
-  '前の問題で選んだモデルの学習の設定は引き継げませんでした。雛形の値から始まるので、前の学習で変えた所があれば、同じに直してください。'
+  '前の問題で選んだモデルの学習の設定は引き継げませんでした。テンプレートの値から始まるので、前の学習で変えた所があれば、同じに直してください。'
 
 /** 評価に使う行を取り分けている間に出す文 */
 export const takingText = (unit: Unit): string =>
@@ -1217,7 +1217,7 @@ export function evaluationChanges(
     )
   if (before.method !== now.method) changes.push('測り方が変わりました。')
   if (before.conditions !== now.conditions) changes.push('測る条件が変わりました。')
-  if (!sameSet(before.guards, now.guards)) changes.push('守る線が変わりました。')
+  if (!sameSet(before.guards, now.guards)) changes.push('しきい値が変わりました。')
   return changes
 }
 

@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
-// 既製のモデルを微調整して画像の説明文を出す課題を, 5 つの段階で
+// 学習済みのモデルを微調整して画像の説明文を出す課題を, 5 つの段階で
 // 画面から通す. 段階の進め方と確かめることは text-output.ts の runTextJourney に書いた. 画像は 1 件 1
 // ファイルの画像のフォルダで, 説明文は同じフォルダの正解の文の表 metadata.csv の text の列
-// (e2e/serve.sh が作る captions). 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな ViT と
+// (e2e/serve.sh が作る captions). 学習済みのモデルは e2e/serve.sh が手元のキャッシュに置く小さな ViT と
 // GPT-2 の組 (画像の前処理器と 1 バイト 1 語の tokenizer を持つ. ネットワークに出ない)
 
 const JOURNEY: TextJourney = {
-  name: '丸の色の説明文 (既製の重み)',
+  name: '丸の色の説明文 (学習済みの重み)',
   folder: 'captions',
   rows: 24,
   targetColumn: 'text',
@@ -34,7 +34,7 @@ const JOURNEY: TextJourney = {
   },
 }
 
-test('既製のモデルを微調整して画像の説明文を 5 つの段階で通す', async ({ page }) => {
+test('学習済みのモデルを微調整して画像の説明文を 5 つの段階で通す', async ({ page }) => {
   // 小さなモデルは transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(

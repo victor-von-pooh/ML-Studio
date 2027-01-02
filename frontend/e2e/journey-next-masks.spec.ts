@@ -79,7 +79,7 @@ async function solve(page: Page, id: string, name: string, projectDir: string, a
     project.getByText(
       again
         ? /^前の問題「.+」で選んだモデルの定義を開きました。/
-        : /役割に合う雛形 unet_segmentation を開きました/,
+        : /役割に合うテンプレート unet_segmentation を開きました/,
     ),
   ).toBeVisible(STAGE_SHOWN)
   await project.getByRole('button', { name: '入力と出力を作る' }).click()

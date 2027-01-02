@@ -24,20 +24,20 @@ import {
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 既製の音声モデルを微調整する音声の分類を, 5 つの段階で
+// 学習済みの音声モデルを微調整する音声の分類を, 5 つの段階で
 // 画面から通す. journey.spec.ts と同じ決まりで, 段階の間で値やファイルを手で写さない. 確かめるのは,
-// データの分析の段階で選んだ既製のモデルの名前とリビジョンが, レシピ, 定義, 推論パッケージに同じに残る
+// データの分析の段階で選んだ学習済みのモデルの名前とリビジョンが, レシピ, 定義, 推論パッケージに同じに残る
 // ことと, 定義の名前だけを書き換えると保存の前に止まり, リビジョンを枝の名前にすると警告が出ること. 学習・評価の
-// 判定は既製の特徴の上に頭だけ学習したモデルとも比べ, 推論の結論はその相手を数え直せない相手として挙げて,
+// 判定は学習済みの特徴の上に頭だけ学習したモデルとも比べ, 推論の結論はその相手を数え直せない相手として挙げて,
 // 学習のときの判定で結論を出すことも確かめる.
-// 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (ネットワークに出ない). 音声は
+// 学習済みのモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (ネットワークに出ない). 音声は
 // e2e/serve.sh が作る tones (低い音と高い音の 8 kHz の音声. 学習に入れるデータと推論で選ぶデータを兼ねる)
 
 /** e2e/serve.sh が置く小さな Whisper の名前 (backend/tests/sample_audio_model.py の MODEL_NAME) */
 const MODEL = 'ml-studio-e2e/tiny-whisper'
 
 /** 作る問題の名前 */
-const NAME = '音の高さの仕分け (既製の重み)'
+const NAME = '音の高さの仕分け (学習済みの重み)'
 
 /** ホームの下の, 5 つの段階の保存場所と学習のプロジェクト */
 const HOME = `${process.cwd()}/e2e/.work/home`
@@ -111,7 +111,7 @@ async function openAudioProblem(page: Page): Promise<string> {
   return id
 }
 
-test('既製の音声モデルを微調整する音声の分類を 5 つの段階で通す', async ({ page }) => {
+test('学習済みの音声モデルを微調整する音声の分類を 5 つの段階で通す', async ({ page }) => {
   // 小さな Whisper は transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(
@@ -131,13 +131,13 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
   const opened = await openAudioProblem(page)
   const projectDir = await exportAndGo(page, NAME, 'データの分析')
 
-  // 2. データの分析: 問題の設定が入れたレシピの下書き (16 kHz にそろえる, 1 チャンネルにする, 既製の
-  // モデルの特徴の抽出) が入った状態で始まる. 既製のモデルの名前を手元の小さな Whisper に替えて書き出す
+  // 2. データの分析: 問題の設定が入れたレシピの下書き (16 kHz にそろえる, 1 チャンネルにする, 学習済みの
+  // モデルの特徴の抽出) が入った状態で始まる. 学習済みのモデルの名前を手元の小さな Whisper に替えて書き出す
   await expectRecipeOpened(page)
   await expect(
     page.getByRole('heading', { name: '1 件ごとの前処理 (3)', exact: true }),
   ).toBeVisible()
-  const modelName = page.getByLabel('既製のモデルの名前', { exact: true })
+  const modelName = page.getByLabel('学習済みのモデルの名前', { exact: true })
   await expect(modelName).toHaveValue('openai/whisper-tiny')
   await modelName.fill(MODEL)
   await modelName.press('Tab')
@@ -148,7 +148,7 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
     { timeout: 60_000 },
   )
   // 書き出した後の「モデルを組むときの数」に, 名前とハッシュに固定したリビジョンが出る
-  const pretrainedRow = exportDataset.getByRole('row', { name: /^既製のモデル/ })
+  const pretrainedRow = exportDataset.getByRole('row', { name: /^学習済みのモデル/ })
   await expect(pretrainedRow).toContainText(MODEL)
   const revision = /リビジョン ([0-9a-f]{40})/.exec(await pretrainedRow.innerText())?.[1]
   expect(revision, '書き出したデータセットのリビジョンがハッシュではありません').toBeTruthy()
@@ -160,14 +160,14 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
   // 3. モデルの作成・選定: 勧める同梱の例 (Whisper の tiny のエンコーダーと全結合の頭) が開き, 入力と
-  // 出力を作ると, 既製の重みを読む部品の名前とリビジョンがデータセットと同じになる
+  // 出力を作ると, 学習済みの重みを読む部品の名前とリビジョンがデータセットと同じになる
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
   await expect(
-    project.getByText(/役割に合う雛形 pretrained_audio_classifier を開きました/),
+    project.getByText(/役割に合うテンプレート pretrained_audio_classifier を開きました/),
   ).toBeVisible({ timeout: 20_000 })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()
   const made = project.getByRole('region', { name: 'データセットから入力と出力を作る' })
@@ -239,9 +239,9 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//, { timeout: 30_000 })
-  // 判定のカードが出て, 灰でない. 一部の微調整の分類なので, 既製の特徴の上に頭だけ学習したモデルも
+  // 判定のカードが出て, 灰でない. 一部の微調整の分類なので, 学習済みの特徴の上に頭だけ学習したモデルも
   // 比べる相手になる. 赤と黄の見出しは色を決めた相手しか言わないので, 比べた相手を全て並べる本文
-  // (「この判定は、…とだけ比べています。」) で確かめる
+  // (「この判定は…とだけ比べています。」) で確かめる
   const verdict = verdictCard(page)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
